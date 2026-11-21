@@ -57,7 +57,7 @@ export const VERIFIED_TEST_CREDENTIALS = [
   {
     email: 'aarav.sharma@dssoftwares.com',
     aliases: ['aarav.sharma@dssoftwares.dev'],
-    password: 'InternAarav2026!',
+    password: 'InternPass@2026!',
     role: 'individual',
     name: 'Aarav Sharma',
     userId: '11111111-1111-4111-a111-111111111111',
@@ -65,7 +65,7 @@ export const VERIFIED_TEST_CREDENTIALS = [
   {
     email: 'priya.patel@dssoftwares.com',
     aliases: ['priya.patel@dssoftwares.dev'],
-    password: 'InternPriya2026!',
+    password: 'InternPass@2026!',
     role: 'individual',
     name: 'Priya Patel',
     userId: '22222222-2222-4222-a222-222222222222',
@@ -73,7 +73,7 @@ export const VERIFIED_TEST_CREDENTIALS = [
   {
     email: 'rohan.verma@dssoftwares.com',
     aliases: ['rohan.verma@dssoftwares.dev'],
-    password: 'InternRohan2026!',
+    password: 'InternPass@2026!',
     role: 'individual',
     name: 'Rohan Verma',
     userId: '33333333-3333-4333-a333-333333333333',

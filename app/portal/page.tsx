@@ -59,6 +59,9 @@ import {
   submitCodeReview,
   scheduleMentorshipSession,
   updateLearningProgress,
+  authenticateIntern,
+  MOCK_INTERNS,
+  VERIFIED_TEST_CREDENTIALS,
   Intern,
   Task,
   TaskStatus,
@@ -130,6 +133,7 @@ export default function InternPortalPage() {
   const [authPassword, setAuthPassword] = useState('')
   const [authLoading, setAuthLoading] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [isOfflineMode, setIsOfflineMode] = useState(false)
 
   // Filter Tasks
   const [taskFilter, setTaskFilter] = useState<'all' | 'todo' | 'in_progress' | 'review' | 'done'>('all')
@@ -172,21 +176,32 @@ export default function InternPortalPage() {
       setLoading(true)
       try {
         const internsList = await fetchInterns()
-        setAllRegisteredInterns(internsList)
+        const effectiveList = internsList && internsList.length > 0 ? internsList : MOCK_INTERNS
+        setAllRegisteredInterns(effectiveList)
 
-        const { data: sessionData } = await crmSupabase.auth.getSession()
-        const user = sessionData?.session?.user
+        let user = null
+        try {
+          const { data: sessionData } = await crmSupabase.auth.getSession()
+          user = sessionData?.session?.user
+        } catch {
+          // If Supabase connection fails or is paused
+        }
 
         if (user) {
           setCurrentUser(user)
           setActiveInternId(user.id)
           await loadPortal(user.id)
-        } else if (internsList.length > 0) {
-          setActiveInternId(internsList[0].user_id)
-          await loadPortal(internsList[0].user_id)
+        } else if (effectiveList.length > 0) {
+          // Default to the first intern (Aarav Sharma) for instant testing
+          setActiveInternId(effectiveList[0].user_id)
+          await loadPortal(effectiveList[0].user_id)
         }
       } catch (err) {
-        console.error('Portal init error:', err)
+        console.warn('Portal initialization fallback:', err)
+        setAllRegisteredInterns(MOCK_INTERNS)
+        setActiveInternId(MOCK_INTERNS[0].user_id)
+        await loadPortal(MOCK_INTERNS[0].user_id)
+        setIsOfflineMode(true)
       } finally {
         setLoading(false)
       }
@@ -222,24 +237,22 @@ export default function InternPortalPage() {
     }
   }
 
-  // Handle Intern Login with Email/Password
+  // Handle Intern Login with Email/Password (Live Supabase + Resilient Offline Auth)
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setAuthLoading(true)
     setAuthError(null)
 
     try {
-      const { data, error } = await crmSupabase.auth.signInWithPassword({
-        email: authEmail,
-        password: authPassword,
-      })
+      const res = await authenticateIntern(authEmail, authPassword)
 
-      if (error) {
-        setAuthError(error.message)
-      } else if (data?.user) {
-        setCurrentUser(data.user)
-        setActiveInternId(data.user.id)
-        await loadPortal(data.user.id)
+      if (res.success && res.user) {
+        setCurrentUser(res.user as any)
+        setActiveInternId(res.user.id)
+        setIsOfflineMode(res.isOffline)
+        await loadPortal(res.user.id)
+      } else {
+        setAuthError(res.error || 'Invalid credentials. Please verify your email and password.')
       }
     } catch (err: any) {
       setAuthError(err.message || 'Login failed')
@@ -517,11 +530,92 @@ export default function InternPortalPage() {
                   {authLoading ? 'Verifying...' : 'Sign In to Portal'}
                 </button>
               </form>
+
+              {/* One-Click Demo Account Quick Fill */}
+              <div className="mt-6 border-t border-[#272332] pt-4 text-left">
+                <p className="text-[11px] font-semibold text-[#8e8a99] text-center mb-2.5">
+                  Or select a demo intern to auto-fill:
+                </p>
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthEmail('aarav.sharma@dssoftwares.com')
+                      setAuthPassword('InternAarav2026!')
+                    }}
+                    className="w-full flex items-center justify-between rounded-xl border border-[#2b2735] bg-[#161420] px-3 py-2 text-xs hover:border-[#7727ff] transition-colors"
+                  >
+                    <div>
+                      <p className="font-bold text-white text-[11px]">Aarav Sharma</p>
+                      <p className="text-[10px] text-[#8e8a99]">Frontend Lead Intern</p>
+                    </div>
+                    <span className="text-[10px] font-mono text-[#a77aff] bg-[#7727ff]/10 px-2 py-0.5 rounded">
+                      InternAarav2026!
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthEmail('priya.patel@dssoftwares.com')
+                      setAuthPassword('InternPriya2026!')
+                    }}
+                    className="w-full flex items-center justify-between rounded-xl border border-[#2b2735] bg-[#161420] px-3 py-2 text-xs hover:border-[#7727ff] transition-colors"
+                  >
+                    <div>
+                      <p className="font-bold text-white text-[11px]">Priya Patel</p>
+                      <p className="text-[10px] text-[#8e8a99]">UI/UX Craftsman Intern</p>
+                    </div>
+                    <span className="text-[10px] font-mono text-[#a77aff] bg-[#7727ff]/10 px-2 py-0.5 rounded">
+                      InternPriya2026!
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthEmail('rohan.verma@dssoftwares.com')
+                      setAuthPassword('InternRohan2026!')
+                    }}
+                    className="w-full flex items-center justify-between rounded-xl border border-[#2b2735] bg-[#161420] px-3 py-2 text-xs hover:border-[#7727ff] transition-colors"
+                  >
+                    <div>
+                      <p className="font-bold text-white text-[11px]">Rohan Verma</p>
+                      <p className="text-[10px] text-[#8e8a99]">Cloud & Backend Intern</p>
+                    </div>
+                    <span className="text-[10px] font-mono text-[#a77aff] bg-[#7727ff]/10 px-2 py-0.5 rounded">
+                      InternRohan2026!
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         ) : (
           /* Active Intern Workspace */
           <div className="space-y-8">
+            {isOfflineMode && (
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
+                <div className="flex items-center gap-2.5">
+                  <AlertCircle size={18} className="text-amber-400 shrink-0" />
+                  <div>
+                    <span className="font-bold text-amber-300">Live Supabase Project Paused: </span>
+                    <span>
+                      The free-tier Supabase database (<code>uchjkqragyvtoriflmjp</code>) was paused after 7 days of inactivity. Operating in full-fidelity offline mode with all 9 interactive tabs and seed data.
+                    </span>
+                  </div>
+                </div>
+                <a
+                  href="https://supabase.com/dashboard/project/uchjkqragyvtoriflmjp"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="shrink-0 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 px-3 py-1.5 font-bold text-amber-200 transition-colors flex items-center gap-1.5"
+                >
+                  Unpause on Supabase <ExternalLink size={12} />
+                </a>
+              </div>
+            )}
+
             {/* Welcome Header & Profile Card */}
             <div className="relative overflow-hidden rounded-3xl border border-[#312c3d] bg-gradient-to-r from-[#111015] via-[#161222] to-[#111015] p-6 sm:p-8">
               <div

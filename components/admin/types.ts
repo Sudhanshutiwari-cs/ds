@@ -33,6 +33,7 @@ import {
   Users,
   BookOpen,
   Bell,
+  QrCode,
 } from 'lucide-react'
 
 // Types
@@ -136,6 +137,7 @@ export const navigationSections: NavigationSection[] = [
     title: 'Internship CRM',
     items: [
       { id: 'crm-applications', label: 'Applications', href: '/admin/crm/applications', icon: GraduationCap },
+      { id: 'crm-payments', label: 'QR Codes & Payments', href: '/admin/crm/payments', icon: QrCode },
       { id: 'crm-batches', label: 'Batches & Squads', href: '/admin/crm/batches', icon: Layers },
       { id: 'crm-tasks', label: 'Tasks Kanban', href: '/admin/crm/tasks', icon: CheckSquare },
       { id: 'crm-leaderboard', label: 'XP & Leaderboard', href: '/admin/crm/leaderboard', icon: Trophy },

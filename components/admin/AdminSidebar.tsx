@@ -9,7 +9,23 @@ import { useAdmin } from './AdminContext'
 
 export default function AdminSidebar() {
   const pathname = usePathname()
-  const { sidebarOpen, setSidebarOpen, handleLogout, newContactsCount } = useAdmin()
+  const {
+    sidebarOpen,
+    setSidebarOpen,
+    handleLogout,
+    newContactsCount,
+    adminEmail,
+    adminName,
+    roleInfo,
+    canAccessRoute,
+  } = useAdmin()
+
+  const visibleSections = navigationSections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => canAccessRoute(item.href)),
+    }))
+    .filter((section) => section.items.length > 0)
 
   return (
     <>
@@ -49,15 +65,18 @@ export default function AdminSidebar() {
               <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-[#131318]" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-white truncate">Admin User</p>
-              <p className="text-xs text-[#a0a0b0] truncate">admin@dssoftwares.in</p>
+              <p className="text-sm font-medium text-white truncate">{adminName}</p>
+              <p className="text-xs text-[#a0a0b0] truncate">{adminEmail}</p>
+              <span className={`mt-1.5 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${roleInfo.badgeClass}`}>
+                {roleInfo.shortLabel}
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Navigation Sections */}
+        {/* Navigation Sections (Role-Filtered) */}
         <nav className="flex-1 p-4 space-y-5 overflow-y-auto scrollbar-thin">
-          {navigationSections.map((section) => (
+          {visibleSections.map((section) => (
             <div key={section.title}>
               <p className="px-4 mb-2 text-xs font-semibold text-[#808095] uppercase tracking-wider">
                 {section.title}

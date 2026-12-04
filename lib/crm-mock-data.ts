@@ -19,6 +19,8 @@ import {
   InternLearningProgress,
   WebhookIntegration,
   NotificationLog,
+  PaymentQrCode,
+  ApplicationPayment,
 } from './crm-supabase'
 
 export const VERIFIED_TEST_CREDENTIALS = [
@@ -811,6 +813,21 @@ export const MOCK_NOTIFICATION_LOGS: NotificationLog[] = [
     created_at: '2026-11-07T14:30:00Z',
   },
 ]
+
+export const MOCK_PAYMENT_QR_CODES: PaymentQrCode[] = [
+  {
+    id: '20000000-0000-4000-8000-000000000001',
+    label: 'Default Agency UPI QR (Replace with Official Bank QR)',
+    upi_id: 'dssoftwares@upi',
+    image_path: 'default-upi-qr.svg',
+    image_url:
+      'https://uchjkqragyvtoriflmjp.supabase.co/storage/v1/object/public/qr-codes/default-upi-qr.svg',
+    is_active: true,
+    created_at: '2026-12-05T00:00:00Z',
+  },
+]
+
+export const MOCK_APPLICATION_PAYMENTS: ApplicationPayment[] = []
 
 /**
  * Returns complete, interactive fallback dataset for the Intern Portal

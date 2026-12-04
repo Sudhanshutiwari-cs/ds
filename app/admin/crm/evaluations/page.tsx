@@ -25,6 +25,7 @@ import {
   MilestoneReview,
   Intern,
 } from '@/lib/crm-supabase'
+import { useAdmin } from '@/components/admin/AdminContext'
 
 const ppoStyles: Record<string, { bg: string; text: string; border: string }> = {
   recommended: { bg: 'bg-emerald-500/10', text: 'text-emerald-400', border: 'border-emerald-500/30' },
@@ -34,6 +35,9 @@ const ppoStyles: Record<string, { bg: string; text: string; border: string }> = 
 }
 
 export default function CrmEvaluationsPage() {
+  const { hasPermission, adminName } = useAdmin()
+  const canApprovePPO = hasPermission('crm:evaluations:ppo_approve')
+
   const [reviews, setReviews] = useState<MilestoneReview[]>([])
   const [interns, setInterns] = useState<Intern[]>([])
   const [loading, setLoading] = useState(true)
@@ -45,7 +49,7 @@ export default function CrmEvaluationsPage() {
   const [submitting, setSubmitting] = useState(false)
   const [form, setForm] = useState({
     internId: '',
-    reviewerName: 'Deepak Sharma (Tech Lead)',
+    reviewerName: adminName || 'Engineering Tech Lead',
     milestoneType: '30_day' as '30_day' | '60_day' | 'final',
     architecture: 8,
     problemSolving: 9,
@@ -53,7 +57,7 @@ export default function CrmEvaluationsPage() {
     codeQuality: 9,
     ownership: 8,
     communication: 9,
-    ppoRecommendation: 'recommended' as 'recommended' | 'eligible' | 'in_review' | 'not_eligible',
+    ppoRecommendation: (canApprovePPO ? 'recommended' : 'eligible') as 'recommended' | 'eligible' | 'in_review' | 'not_eligible',
     notes: '',
   })
 
@@ -89,6 +93,8 @@ export default function CrmEvaluationsPage() {
     }
 
     setSubmitting(true)
+    const effectivePpo =
+      !canApprovePPO && form.ppoRecommendation === 'recommended' ? 'eligible' : form.ppoRecommendation
     try {
       const created = await submitMilestoneReview({
         internId: form.internId,
@@ -100,7 +106,7 @@ export default function CrmEvaluationsPage() {
         codeQuality: Number(form.codeQuality),
         ownership: Number(form.ownership),
         communication: Number(form.communication),
-        ppoRecommendation: form.ppoRecommendation,
+        ppoRecommendation: effectivePpo,
         notes: form.notes,
       })
       setReviews((prev) => [created, ...prev])
@@ -349,15 +355,20 @@ export default function CrmEvaluationsPage() {
                 <div>
                   <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">PPO Recommendation</label>
                   <select
-                    value={form.ppoRecommendation}
+                    value={!canApprovePPO && form.ppoRecommendation === 'recommended' ? 'eligible' : form.ppoRecommendation}
                     onChange={(e) => setForm({ ...form, ppoRecommendation: e.target.value as any })}
                     className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
                   >
-                    <option value="recommended">Recommended for PPO</option>
+                    {canApprovePPO && <option value="recommended">Recommended for PPO</option>}
                     <option value="eligible">Eligible (Under Watch)</option>
                     <option value="in_review">In Review</option>
                     <option value="not_eligible">Not Eligible</option>
                   </select>
+                  {!canApprovePPO && (
+                    <p className="mt-1 text-[10px] text-amber-400">
+                      Final &ldquo;Recommended for PPO&rdquo; sign-off requires Manager or Super Admin role.
+                    </p>
+                  )}
                 </div>
               </div>
 

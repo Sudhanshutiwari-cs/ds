@@ -32,8 +32,11 @@ import {
   Intern,
   Program,
 } from '@/lib/crm-supabase'
+import { useAdmin } from '@/components/admin/AdminContext'
 
 export default function BatchesTeamsPage() {
+  const { hasPermission } = useAdmin()
+  const canManageBatches = hasPermission('crm:batches:manage')
   const [activeTab, setActiveTab] = useState<'batches' | 'teams' | 'interns'>('batches')
   const [loading, setLoading] = useState(true)
 
@@ -111,6 +114,10 @@ export default function BatchesTeamsPage() {
   // Handle Batch Creation
   const handleCreateBatch = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!canManageBatches) {
+      alert('Permission denied: Only Operations Manager or Super Admin can create top-level batches.')
+      return
+    }
     if (!batchForm.name || !batchForm.startDate) return
     setSaving(true)
     try {
@@ -174,6 +181,10 @@ export default function BatchesTeamsPage() {
   // Handle Intern Onboarding
   const handleCreateIntern = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!canManageBatches) {
+      alert('Permission denied: Only Operations Manager or Super Admin can onboard new interns.')
+      return
+    }
     if (!internForm.fullName) return
     setSaving(true)
     try {
@@ -242,13 +253,15 @@ export default function BatchesTeamsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => setIsBatchModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#7727ff] to-[#6417ed] px-4 py-2 text-xs font-bold text-white shadow-lg shadow-purple-500/20 transition-all hover:brightness-110"
-          >
-            <Plus size={15} />
-            <span>New Batch</span>
-          </button>
+          {canManageBatches && (
+            <button
+              onClick={() => setIsBatchModalOpen(true)}
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#7727ff] to-[#6417ed] px-4 py-2 text-xs font-bold text-white shadow-lg shadow-purple-500/20 transition-all hover:brightness-110"
+            >
+              <Plus size={15} />
+              <span>New Batch</span>
+            </button>
+          )}
 
           <button
             onClick={() => setIsTeamModalOpen(true)}
@@ -259,13 +272,15 @@ export default function BatchesTeamsPage() {
             <span>New Team</span>
           </button>
 
-          <button
-            onClick={() => setIsInternModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl border border-[#3a3545] bg-[#1a1a24] px-4 py-2 text-xs font-semibold text-white transition-all hover:bg-[#252532]"
-          >
-            <UserPlus size={14} className="text-[#a77aff]" />
-            <span>Onboard Intern</span>
-          </button>
+          {canManageBatches && (
+            <button
+              onClick={() => setIsInternModalOpen(true)}
+              className="flex items-center gap-1.5 rounded-xl border border-[#3a3545] bg-[#1a1a24] px-4 py-2 text-xs font-semibold text-white transition-all hover:bg-[#252532]"
+            >
+              <UserPlus size={14} className="text-[#a77aff]" />
+              <span>Onboard Intern</span>
+            </button>
+          )}
 
           <button
             onClick={loadData}
@@ -321,12 +336,14 @@ export default function BatchesTeamsPage() {
               <p className="mt-1 text-xs text-[#a0a0b0]">
                 Create your first cohort (e.g. "Winter Batch 2026") to group interns and schedule teams.
               </p>
-              <button
-                onClick={() => setIsBatchModalOpen(true)}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#6417ed] px-4 py-2 text-xs font-bold text-white hover:bg-[#7727ff]"
-              >
-                <Plus size={15} /> Create First Batch
-              </button>
+              {canManageBatches && (
+                <button
+                  onClick={() => setIsBatchModalOpen(true)}
+                  className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#6417ed] px-4 py-2 text-xs font-bold text-white hover:bg-[#7727ff]"
+                >
+                  <Plus size={15} /> Create First Batch
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -492,13 +509,15 @@ export default function BatchesTeamsPage() {
               />
             </div>
 
-            <button
-              onClick={() => setIsInternModalOpen(true)}
-              className="flex items-center gap-1.5 rounded-xl bg-[#6417ed] px-4 py-2 text-xs font-bold text-white hover:bg-[#7727ff]"
-            >
-              <UserPlus size={14} />
-              <span>Onboard Intern</span>
-            </button>
+            {canManageBatches && (
+              <button
+                onClick={() => setIsInternModalOpen(true)}
+                className="flex items-center gap-1.5 rounded-xl bg-[#6417ed] px-4 py-2 text-xs font-bold text-white hover:bg-[#7727ff]"
+              >
+                <UserPlus size={14} />
+                <span>Onboard Intern</span>
+              </button>
+            )}
           </div>
 
           {interns.length === 0 ? (
@@ -506,14 +525,18 @@ export default function BatchesTeamsPage() {
               <Users size={44} className="mx-auto mb-3 text-[#a0a0b0] opacity-40" />
               <h3 className="text-base font-semibold text-white">No Interns Registered Yet</h3>
               <p className="mt-1 text-xs text-[#a0a0b0]">
-                Onboard new interns directly or accept candidates from the Applications portal.
+                {canManageBatches
+                  ? 'Onboard new interns directly or accept candidates from the Applications portal.'
+                  : 'Accepted interns appear here once onboarded by an Operations Manager.'}
               </p>
-              <button
-                onClick={() => setIsInternModalOpen(true)}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#6417ed] px-4 py-2 text-xs font-bold text-white hover:bg-[#7727ff]"
-              >
-                <UserPlus size={15} /> Onboard First Intern
-              </button>
+              {canManageBatches && (
+                <button
+                  onClick={() => setIsInternModalOpen(true)}
+                  className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#6417ed] px-4 py-2 text-xs font-bold text-white hover:bg-[#7727ff]"
+                >
+                  <UserPlus size={15} /> Onboard First Intern
+                </button>
+              )}
             </div>
           ) : (
             <div className="overflow-hidden rounded-2xl border border-[#2a2a35] bg-[#131318]">
@@ -585,7 +608,7 @@ export default function BatchesTeamsPage() {
       )}
 
       {/* MODAL 1: CREATE BATCH */}
-      {isBatchModalOpen && (
+      {canManageBatches && isBatchModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl border border-[#3a3545] bg-[#131318] p-6 shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-[#2a2a35]">
@@ -728,7 +751,7 @@ export default function BatchesTeamsPage() {
       )}
 
       {/* MODAL 3: ONBOARD INTERN */}
-      {isInternModalOpen && (
+      {canManageBatches && isInternModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl border border-[#3a3545] bg-[#131318] p-6 shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-[#2a2a35]">

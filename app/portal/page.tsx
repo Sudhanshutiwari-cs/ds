@@ -80,6 +80,7 @@ import {
   LearningModule,
   InternLearningProgress,
 } from '@/lib/crm-supabase'
+import { hasPermission, normalizeRole } from '@/lib/rbac'
 
 const statusBadges: Record<TaskStatus, { bg: string; text: string; label: string }> = {
   todo: { bg: 'bg-blue-500/10 border-blue-500/30', text: 'text-blue-400', label: 'To Do' },
@@ -170,37 +171,68 @@ export default function InternPortalPage() {
   const todayStr = new Date().toISOString().substring(0, 10)
   const todayStandup = standups.find((s) => s.standup_date === todayStr)
 
-  // 1. Initial Load: Check session & fetch intern directory for quick preview
+  const matchedCred = VERIFIED_TEST_CREDENTIALS.find(
+    (c) =>
+      c.userId === currentUser?.id ||
+      (currentUser?.email &&
+        (c.email.toLowerCase() === currentUser.email.toLowerCase() ||
+          c.aliases.some((a) => a.toLowerCase() === currentUser.email.toLowerCase())))
+  )
+  const viewerRole = normalizeRole(currentUser?.user_metadata?.role || matchedCred?.role || 'individual')
+  const canSwitchInternProfiles = Boolean(currentUser) && hasPermission(viewerRole, 'portal:switch_intern')
+
+  // 1. Initial Load: Require authenticated user session & enforce strict role isolation
   useEffect(() => {
     async function initPortal() {
       setLoading(true)
       try {
-        const internsList = await fetchInterns()
-        const effectiveList = internsList && internsList.length > 0 ? internsList : MOCK_INTERNS
-        setAllRegisteredInterns(effectiveList)
+        let user: any = null
 
-        let user = null
-        try {
-          const { data: sessionData } = await crmSupabase.auth.getSession()
-          user = sessionData?.session?.user
-        } catch {
-          // If Supabase connection fails or is paused
+        // Check persisted local session first
+        if (typeof window !== 'undefined') {
+          const saved = sessionStorage.getItem('ds_portal_user')
+          if (saved) {
+            try {
+              user = JSON.parse(saved)
+            } catch {
+              sessionStorage.removeItem('ds_portal_user')
+            }
+          }
+        }
+
+        if (!user) {
+          try {
+            const { data: sessionData } = await crmSupabase.auth.getSession()
+            user = sessionData?.session?.user || null
+          } catch {
+            // If Supabase connection fails or is paused
+          }
         }
 
         if (user) {
           setCurrentUser(user)
-          setActiveInternId(user.id)
-          await loadPortal(user.id)
-        } else if (effectiveList.length > 0) {
-          // Default to the first intern (Aarav Sharma) for instant testing
-          setActiveInternId(effectiveList[0].user_id)
-          await loadPortal(effectiveList[0].user_id)
+          const resolvedRole = normalizeRole(user?.user_metadata?.role || 'individual')
+          const canSwitch = hasPermission(resolvedRole, 'portal:switch_intern')
+
+          if (canSwitch) {
+            const internsList = await fetchInterns()
+            const effectiveList = internsList && internsList.length > 0 ? internsList : MOCK_INTERNS
+            setAllRegisteredInterns(effectiveList)
+            const initialTarget = effectiveList[0]?.user_id || user.id
+            setActiveInternId(initialTarget)
+            await loadPortal(initialTarget)
+          } else {
+            setAllRegisteredInterns([])
+            setActiveInternId(user.id)
+            await loadPortal(user.id)
+          }
+        } else {
+          setCurrentUser(null)
+          setInternProfile(null)
+          setActiveInternId(null)
         }
       } catch (err) {
         console.warn('Portal initialization fallback:', err)
-        setAllRegisteredInterns(MOCK_INTERNS)
-        setActiveInternId(MOCK_INTERNS[0].user_id)
-        await loadPortal(MOCK_INTERNS[0].user_id)
         setIsOfflineMode(true)
       } finally {
         setLoading(false)
@@ -247,10 +279,27 @@ export default function InternPortalPage() {
       const res = await authenticateIntern(authEmail, authPassword)
 
       if (res.success && res.user) {
-        setCurrentUser(res.user as any)
-        setActiveInternId(res.user.id)
+        const loggedUser: any = res.user
+        setCurrentUser(loggedUser)
         setIsOfflineMode(res.isOffline)
-        await loadPortal(res.user.id)
+
+        if (typeof window !== 'undefined') {
+          sessionStorage.setItem('ds_portal_user', JSON.stringify(loggedUser))
+        }
+
+        const loggedRole = normalizeRole(loggedUser?.user_metadata?.role || 'individual')
+        if (hasPermission(loggedRole, 'portal:switch_intern')) {
+          const internsList = await fetchInterns()
+          const effectiveList = internsList && internsList.length > 0 ? internsList : MOCK_INTERNS
+          setAllRegisteredInterns(effectiveList)
+          const targetId = effectiveList[0]?.user_id || loggedUser.id
+          setActiveInternId(targetId)
+          await loadPortal(targetId)
+        } else {
+          setAllRegisteredInterns([])
+          setActiveInternId(loggedUser.id)
+          await loadPortal(loggedUser.id)
+        }
       } else {
         setAuthError(res.error || 'Invalid credentials. Please verify your email and password.')
       }
@@ -262,11 +311,20 @@ export default function InternPortalPage() {
   }
 
   const handleSignOut = async () => {
-    await crmSupabase.auth.signOut()
+    await crmSupabase.auth.signOut().catch(() => {})
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem('ds_portal_user')
+    }
     setCurrentUser(null)
+    setActiveInternId(null)
+    setInternProfile(null)
+    setAllRegisteredInterns([])
+    setAuthEmail('')
+    setAuthPassword('')
   }
 
   const handleSwitchIntern = (userId: string) => {
+    if (!canSwitchInternProfiles) return
     setActiveInternId(userId)
     loadPortal(userId)
   }
@@ -522,10 +580,10 @@ export default function InternPortalPage() {
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Development Profile Switcher */}
-            {allRegisteredInterns.length > 0 && (
+            {/* Intern Profile Switcher (Restricted to Leadership Roles Only) */}
+            {canSwitchInternProfiles && allRegisteredInterns.length > 0 && (
               <div className="flex items-center gap-1.5 rounded-xl border border-[#2b2735] bg-[#16141c] px-2.5 py-1 text-xs">
-                <span className="text-[11px] text-[#8e8a99] hidden sm:inline">Viewing as:</span>
+                <span className="text-[11px] text-[#8e8a99] hidden sm:inline">Preview as:</span>
                 <select
                   value={activeInternId || ''}
                   onChange={(e) => handleSwitchIntern(e.target.value)}
@@ -538,6 +596,12 @@ export default function InternPortalPage() {
                   ))}
                 </select>
               </div>
+            )}
+
+            {currentUser && !canSwitchInternProfiles && (
+              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300">
+                <Lock size={11} /> Personal Workspace Only
+              </span>
             )}
 
             {currentUser ? (

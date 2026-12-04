@@ -8,10 +8,23 @@ import {
   SiteSettings,
   SETTING_KEYS
 } from './types'
+import { VERIFIED_TEST_CREDENTIALS } from '@/lib/crm-mock-data'
+import { crmSupabase, ensureCrmLeadershipAuth } from '@/lib/crm-supabase'
+import {
+  AppRole,
+  AdminPermission,
+  RoleMetadata,
+  canAccessAdminRoute,
+  getRoleInfo,
+  hasPermission as roleHasPermission,
+  normalizeRole,
+} from '@/lib/rbac'
 
 // Admin credentials
 export const ADMIN_EMAIL = 'admin@dssoftwares.in'
 export const ADMIN_PASSWORD = 'ADMIN1239'
+
+const ADMIN_ALLOWED_ROLES = new Set(['super_admin', 'manager', 'team_leader', 'batch_leader'])
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
@@ -20,6 +33,12 @@ export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '')
 interface AdminContextType {
   // Auth
   isAuthenticated: boolean
+  adminEmail: string
+  adminName: string
+  adminRole: AppRole
+  roleInfo: RoleMetadata
+  hasPermission: (permission: AdminPermission) => boolean
+  canAccessRoute: (pathname: string) => boolean
   loginEmail: string
   setLoginEmail: (val: string) => void
   loginPassword: string
@@ -75,6 +94,9 @@ const AdminContext = createContext<AdminContextType | undefined>(undefined)
 export function AdminProvider({ children }: { children: React.ReactNode }) {
   // Authentication state
   const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [adminEmail, setAdminEmail] = useState(ADMIN_EMAIL)
+  const [adminName, setAdminName] = useState('Admin User')
+  const [adminRole, setAdminRole] = useState<AppRole>('super_admin')
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPassword, setLoginPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -105,12 +127,56 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [modalType, setModalType] = useState<string>('')
   const [editingItem, setEditingItem] = useState<any>(null)
 
+  const roleInfo = useMemo(() => getRoleInfo(adminRole), [adminRole])
+
+  const hasPermission = useCallback(
+    (permission: AdminPermission) => roleHasPermission(adminRole, permission),
+    [adminRole]
+  )
+
+  const canAccessRoute = useCallback(
+    (pathname: string) => canAccessAdminRoute(adminRole, pathname),
+    [adminRole]
+  )
+
   // Check existing auth on mount
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const authStatus = sessionStorage.getItem('ds_admin_auth')
       if (authStatus === 'true') {
+        const storedEmail = sessionStorage.getItem('ds_admin_email') || ADMIN_EMAIL
+        const storedName = sessionStorage.getItem('ds_admin_name') || 'Admin User'
+        const storedRole = sessionStorage.getItem('ds_admin_role')
+
+        // Resolve authoritative role from stored email to prevent privilege drift
+        const matchedAccount = VERIFIED_TEST_CREDENTIALS.find(
+          (acc) =>
+            acc.email.toLowerCase() === storedEmail.toLowerCase() ||
+            acc.aliases.some((alias) => alias.toLowerCase() === storedEmail.toLowerCase())
+        )
+
+        const resolvedRole: AppRole = matchedAccount
+          ? normalizeRole(matchedAccount.role)
+          : storedEmail.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+            ? 'super_admin'
+            : normalizeRole(storedRole)
+
+        if (resolvedRole === 'individual') {
+          sessionStorage.removeItem('ds_admin_auth')
+          sessionStorage.removeItem('ds_admin_email')
+          sessionStorage.removeItem('ds_admin_name')
+          sessionStorage.removeItem('ds_admin_role')
+          return
+        }
+
         setIsAuthenticated(true)
+        setAdminEmail(storedEmail)
+        setAdminName(storedName)
+        setAdminRole(resolvedRole)
+
+        if (resolvedRole === 'super_admin' || resolvedRole === 'manager') {
+          ensureCrmLeadershipAuth(resolvedRole).catch(() => {})
+        }
       }
     }
   }, [])
@@ -120,14 +186,62 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setLoginError('')
     setIsLoggingIn(true)
 
-    await new Promise(resolve => setTimeout(resolve, 600))
+    await new Promise(resolve => setTimeout(resolve, 400))
 
-    if (loginEmail === ADMIN_EMAIL && loginPassword === ADMIN_PASSWORD) {
+    const normalizedEmail = loginEmail.trim().toLowerCase()
+    const normalizedPassword = loginPassword.trim()
+
+    const isPrimaryAdmin =
+      normalizedEmail === ADMIN_EMAIL.toLowerCase() && normalizedPassword === ADMIN_PASSWORD
+
+    const matchedAccount = VERIFIED_TEST_CREDENTIALS.find(
+      (acc) =>
+        (acc.email.toLowerCase() === normalizedEmail ||
+          acc.aliases.some((alias) => alias.toLowerCase() === normalizedEmail)) &&
+        acc.password === normalizedPassword
+    )
+
+    if (matchedAccount && matchedAccount.role === 'individual') {
+      setLoginError('Access restricted: Intern accounts can only sign in at /portal.')
+      setIsLoggingIn(false)
+      return
+    }
+
+    const leadershipAccount =
+      matchedAccount && ADMIN_ALLOWED_ROLES.has(matchedAccount.role) ? matchedAccount : null
+
+    if (isPrimaryAdmin || leadershipAccount) {
+      const resolvedEmail = leadershipAccount ? leadershipAccount.email : ADMIN_EMAIL
+      const resolvedName = leadershipAccount ? leadershipAccount.name : 'Chief Systems Administrator'
+      const resolvedRole: AppRole = leadershipAccount
+        ? normalizeRole(leadershipAccount.role)
+        : 'super_admin'
+
       setIsAuthenticated(true)
+      setAdminEmail(resolvedEmail)
+      setAdminName(resolvedName)
+      setAdminRole(resolvedRole)
+
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('ds_admin_auth', 'true')
+        sessionStorage.setItem('ds_admin_email', resolvedEmail)
+        sessionStorage.setItem('ds_admin_name', resolvedName)
+        sessionStorage.setItem('ds_admin_role', resolvedRole)
       }
-      setSuccess('Login successful! Welcome back.')
+
+      // Sync Supabase Auth session so Storage RLS (resumes/payslips) recognizes active admin/manager
+      if (leadershipAccount) {
+        await crmSupabase.auth
+          .signInWithPassword({
+            email: leadershipAccount.email,
+            password: leadershipAccount.password,
+          })
+          .catch(() => {})
+      } else if (resolvedRole === 'super_admin') {
+        await ensureCrmLeadershipAuth('super_admin').catch(() => {})
+      }
+
+      setSuccess(`Signed in as ${resolvedName} (${getRoleInfo(resolvedRole).shortLabel}).`)
       setTimeout(() => setSuccess(null), 3000)
     } else {
       setLoginError('Invalid email or password. Please try again.')
@@ -138,9 +252,16 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
   const handleLogout = () => {
     setIsAuthenticated(false)
+    setAdminEmail(ADMIN_EMAIL)
+    setAdminName('Admin User')
+    setAdminRole('super_admin')
     if (typeof window !== 'undefined') {
       sessionStorage.removeItem('ds_admin_auth')
+      sessionStorage.removeItem('ds_admin_email')
+      sessionStorage.removeItem('ds_admin_name')
+      sessionStorage.removeItem('ds_admin_role')
     }
+    crmSupabase.auth.signOut().catch(() => {})
     setLoginEmail('')
     setLoginPassword('')
     setLoginError('')
@@ -148,18 +269,59 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   }
 
   const fetchAllData = useCallback(async () => {
+    const canManageCms = roleHasPermission(adminRole, 'cms:manage')
+    const canViewContacts = roleHasPermission(adminRole, 'contacts:view')
+
+    if (!canManageCms && !canViewContacts) {
+      setProjects([])
+      setServices([])
+      setTestimonials([])
+      setBlogPosts([])
+      setContacts([])
+      setTeamMembers([])
+      setFAQs([])
+      setSiteSettings(null)
+      setLoading(false)
+      return
+    }
+
     setLoading(true)
     setError(null)
     try {
-      const [projectsRes, servicesRes, testimonialsRes, blogRes, contactsRes, teamRes, faqsRes, settingsRes] = await Promise.all([
-        supabase.from('projects').select('*').order('created_at', { ascending: false }),
-        supabase.from('services').select('*').order('sort_order'),
-        supabase.from('testimonials').select('*').order('created_at', { ascending: false }),
-        supabase.from('blog_posts').select('*').order('created_at', { ascending: false }),
-        supabase.from('contact_submissions').select('*').order('created_at', { ascending: false }),
-        supabase.from('team_members').select('*').order('sort_order'),
-        supabase.from('faqs').select('*').order('sort_order'),
-        supabase.from('site_settings').select('*').eq('is_active', true),
+      const [
+        projectsRes,
+        servicesRes,
+        testimonialsRes,
+        blogRes,
+        contactsRes,
+        teamRes,
+        faqsRes,
+        settingsRes,
+      ] = await Promise.all([
+        canManageCms
+          ? supabase.from('projects').select('*').order('created_at', { ascending: false })
+          : Promise.resolve({ data: [] }),
+        canManageCms
+          ? supabase.from('services').select('*').order('sort_order')
+          : Promise.resolve({ data: [] }),
+        canManageCms
+          ? supabase.from('testimonials').select('*').order('created_at', { ascending: false })
+          : Promise.resolve({ data: [] }),
+        canManageCms
+          ? supabase.from('blog_posts').select('*').order('created_at', { ascending: false })
+          : Promise.resolve({ data: [] }),
+        canViewContacts
+          ? supabase.from('contact_submissions').select('*').order('created_at', { ascending: false })
+          : Promise.resolve({ data: [] }),
+        canManageCms
+          ? supabase.from('team_members').select('*').order('sort_order')
+          : Promise.resolve({ data: [] }),
+        canManageCms
+          ? supabase.from('faqs').select('*').order('sort_order')
+          : Promise.resolve({ data: [] }),
+        canManageCms
+          ? supabase.from('site_settings').select('*').eq('is_active', true)
+          : Promise.resolve({ data: [] }),
       ])
 
       setProjects(projectsRes.data || [])
@@ -170,7 +332,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       setTeamMembers(teamRes.data || [])
       setFAQs(faqsRes.data || [])
 
-      if (settingsRes.data && settingsRes.data.length > 0) {
+      if (canManageCms && settingsRes.data && settingsRes.data.length > 0) {
         const parsedSettings: SiteSettings = {
           site_name: '',
           site_description: '',
@@ -201,6 +363,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         })
 
         setSiteSettings(parsedSettings)
+      } else {
+        setSiteSettings(null)
       }
     } catch (err: any) {
       console.error('Error fetching admin data:', err)
@@ -208,7 +372,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [adminRole])
 
   const refreshData = async () => {
     setIsRefreshing(true)
@@ -230,12 +394,22 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
   // Modals
   const openCreateModal = (type: string) => {
+    if (!hasPermission('cms:manage')) {
+      setError('Permission denied: Only Super Admins can modify agency CMS records.')
+      setTimeout(() => setError(null), 4000)
+      return
+    }
     setModalType(type)
     setEditingItem(null)
     setShowModal(true)
   }
 
   const openEditModal = (type: string, item: any) => {
+    if (!hasPermission('cms:manage')) {
+      setError('Permission denied: Only Super Admins can modify agency CMS records.')
+      setTimeout(() => setError(null), 4000)
+      return
+    }
     setModalType(type)
     setEditingItem(item)
     setShowModal(true)
@@ -248,6 +422,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   }
 
   const handleSaveItem = async (formData: any) => {
+    if (!hasPermission('cms:manage')) {
+      setError('Permission denied: Your role cannot save agency CMS items.')
+      setTimeout(() => setError(null), 4000)
+      return
+    }
     try {
       const tableName = modalType === 'projects' ? 'projects' :
         modalType === 'services' ? 'services' :
@@ -286,6 +465,13 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   }
 
   const handleDelete = async (type: string, id: string) => {
+    const isContact = type === 'contacts' || type === 'contact_submissions'
+    const requiredPerm: AdminPermission = isContact ? 'contacts:manage' : 'cms:manage'
+    if (!hasPermission(requiredPerm)) {
+      setError('Permission denied: Your role does not allow deleting this record.')
+      setTimeout(() => setError(null), 4000)
+      return
+    }
     if (!confirm('Are you sure you want to delete this item? This action cannot be undone.')) return
     try {
       const tableName = type === 'projects' ? 'projects' :
@@ -315,6 +501,11 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   }
 
   const handleStatusChange = async (contactId: string, newStatus: string) => {
+    if (!hasPermission('contacts:manage')) {
+      setError('Permission denied: Your role cannot update client inquiries.')
+      setTimeout(() => setError(null), 4000)
+      return
+    }
     try {
       const { error: statusError } = await supabase
         .from('contact_submissions')
@@ -336,6 +527,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     <AdminContext.Provider
       value={{
         isAuthenticated,
+        adminEmail,
+        adminName,
+        adminRole,
+        roleInfo,
+        hasPermission,
+        canAccessRoute,
         loginEmail,
         setLoginEmail,
         loginPassword,

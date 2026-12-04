@@ -3,17 +3,33 @@
 import React, { useEffect, useId, useState } from 'react'
 import {
   ArrowLeft,
+  Award,
   Check,
   CheckCircle2,
+  Clock,
+  Coins,
+  Copy,
+  FileCheck2,
   GraduationCap,
   Loader2,
   Paperclip,
+  QrCode,
   Search,
   Send,
+  ShieldCheck,
+  Sparkles,
   UploadCloud,
   X,
 } from 'lucide-react'
-import { crmSupabase, fetchPrograms, submitApplication, Program } from '@/lib/crm-supabase'
+import {
+  INTERNSHIP_FEE_INR,
+  PaymentQrCode,
+  Program,
+  crmSupabase,
+  fetchActivePaymentQrCode,
+  fetchPrograms,
+  submitApplication,
+} from '@/lib/crm-supabase'
 
 function parseProgramDetails(description: string | null) {
   if (!description) {
@@ -32,9 +48,41 @@ function parseProgramDetails(description: string | null) {
   }
 }
 
+const INTERNSHIP_BENEFITS = [
+  {
+    icon: FileCheck2,
+    title: 'LOR Certificate',
+    subtitle: 'Official Letter of Recommendation for top performers',
+  },
+  {
+    icon: Award,
+    title: 'LOC Certificate',
+    subtitle: 'Official Letter of Completion on agency letterhead',
+  },
+  {
+    icon: Sparkles,
+    title: 'Practical Skill Training',
+    subtitle: 'Guided hands-on skills, mentorship & live sprints',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Verifiable Certificates',
+    subtitle: 'Public QR-verified digital credentials on /verify',
+  },
+  {
+    icon: Coins,
+    title: 'Performance Incentives',
+    subtitle: 'Merit stipends, XP rewards & PPO pathways',
+  },
+]
+
 export default function ApplyPage() {
   const [programs, setPrograms] = useState<Program[]>([])
   const [loadingPrograms, setLoadingPrograms] = useState(true)
+  const [activeQr, setActiveQr] = useState<PaymentQrCode | null>(null)
+  const [loadingQr, setLoadingQr] = useState(true)
+  const [copiedUpi, setCopiedUpi] = useState(false)
+
   const [programSearch, setProgramSearch] = useState('')
   const [eligibilityFilter, setEligibilityFilter] = useState<'all' | 'all_courses' | 'basic_training'>('all')
 
@@ -45,6 +93,8 @@ export default function ApplyPage() {
   const resumeId = useId()
   const resumeHelpId = useId()
   const coverLetterId = useId()
+  const utrId = useId()
+  const utrHelpId = useId()
   const searchId = useId()
 
   // Form State
@@ -54,28 +104,35 @@ export default function ApplyPage() {
     phone: '',
     programId: '',
     coverLetter: '',
+    utrNumber: '',
   })
   const [resumeFile, setResumeFile] = useState<File | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitSuccess, setSubmitSuccess] = useState(false)
+  const [submittedUtr, setSubmittedUtr] = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  // Fetch active programs from Supabase (with resilient fallback)
+  // Fetch active programs & active payment QR code
   useEffect(() => {
-    async function loadPrograms() {
+    async function loadInitialData() {
       try {
-        const data = await fetchPrograms()
-        if (data && data.length > 0) {
-          setPrograms(data)
-          setFormData((prev) => ({ ...prev, programId: prev.programId || data[0].id }))
+        const [progs, qr] = await Promise.all([
+          fetchPrograms(),
+          fetchActivePaymentQrCode(),
+        ])
+        if (progs && progs.length > 0) {
+          setPrograms(progs)
+          setFormData((prev) => ({ ...prev, programId: prev.programId || progs[0].id }))
         }
+        setActiveQr(qr)
       } catch (err) {
-        console.error('Failed to fetch programs:', err)
+        console.error('Failed to load programs/QR:', err)
       } finally {
         setLoadingPrograms(false)
+        setLoadingQr(false)
       }
     }
-    loadPrograms()
+    loadInitialData()
   }, [])
 
   const filteredPrograms = programs.filter((prog) => {
@@ -96,6 +153,13 @@ export default function ApplyPage() {
   })
 
   const selectedProgram = programs.find((p) => p.id === formData.programId)
+
+  const handleCopyUpi = () => {
+    if (!activeQr?.upi_id) return
+    navigator.clipboard.writeText(activeQr.upi_id)
+    setCopiedUpi(true)
+    setTimeout(() => setCopiedUpi(false), 2000)
+  }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -119,6 +183,11 @@ export default function ApplyPage() {
         throw new Error('Please fill in your name and email address.')
       }
 
+      const cleanedUtr = formData.utrNumber.trim().toUpperCase()
+      if (!cleanedUtr || cleanedUtr.length < 6) {
+        throw new Error('Please complete the ₹100 INR QR payment and enter your valid Transaction / UTR Number (minimum 6 characters).')
+      }
+
       let effectiveProgramId = formData.programId
       if (!effectiveProgramId) {
         const { data: existing } = await crmSupabase.from('programs').select('id').limit(1).maybeSingle()
@@ -133,13 +202,18 @@ export default function ApplyPage() {
 
       await submitApplication({
         programId: effectiveProgramId,
+        programTitle: selectedProgram?.title,
         applicantName: formData.applicantName.trim(),
         email: formData.email.trim(),
         phone: formData.phone.trim(),
         coverLetter: formData.coverLetter.trim(),
         resumeFile: resumeFile || undefined,
+        utrNumber: cleanedUtr,
+        qrCodeId: activeQr?.id || null,
+        paymentAmount: INTERNSHIP_FEE_INR,
       })
 
+      setSubmittedUtr(cleanedUtr)
       setSubmitSuccess(true)
     } catch (err: any) {
       console.error('Submission failed:', err)
@@ -151,7 +225,7 @@ export default function ApplyPage() {
 
   return (
     <main className="min-h-screen bg-[#050506] font-sans text-[#f7f5ff] selection:bg-[#7727ff]">
-      {/* Header */}
+      {/* Top Navbar */}
       <header className="mx-auto flex h-20 max-w-5xl items-center justify-between px-4 sm:h-24 sm:px-6">
         <a href="/" aria-label="DS Softwares home" className="text-xl font-black tracking-[-0.04em] sm:text-2xl">
           <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
@@ -165,60 +239,129 @@ export default function ApplyPage() {
       </header>
 
       {/* Main Container */}
-      <div className="relative mx-auto max-w-4xl px-4 pb-24 pt-6 sm:px-6 sm:pt-10">
+      <div className="relative mx-auto max-w-5xl px-4 pb-24 pt-2 sm:px-6 sm:pt-4">
         {/* Ambient Glow */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute left-1/2 top-0 h-96 w-4/5 -translate-x-1/2 bg-[radial-gradient(ellipse_at_center,#7727ff45,transparent_70%)] blur-3xl"
         />
 
-        {/* Title & Headline */}
-        <div className="relative text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#7727ff55] bg-[#7727ff15] px-4 py-1.5 text-xs font-bold uppercase tracking-[0.2em] text-[#b58cff]">
-            <GraduationCap size={14} className="text-[#a77aff]" /> Internship Program 2026
+        {/* HEADER HERO: BENEFITS + ₹100 INR COST FIRST */}
+        <section className="relative text-center">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#7727ff55] bg-[#7727ff15] px-4 py-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#b58cff]">
+              <GraduationCap size={14} className="text-[#a77aff]" /> Internship Program 2026
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-4 py-1.5 text-xs font-black uppercase tracking-wider text-emerald-300 shadow-[0_0_20px_#10b98133]">
+              Flat Fee: ₹{INTERNSHIP_FEE_INR} INR · All Internships
+            </span>
           </div>
 
           <h1 id={formHeadingId} className="mt-5 text-balance text-3xl font-black tracking-tight sm:text-4xl lg:text-5xl">
-            Build real skills.{' '}
+            Build Real Skills.{' '}
             <span className="bg-gradient-to-r from-[#a77aff] via-[#f7f5ff] to-[#7727ff] bg-clip-text text-transparent">
-              Accelerate your career.
+              Earn Certified Experience.
             </span>
           </h1>
 
-          <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-[#c2becb] sm:text-base">
-            Open to students from all academic courses—choose from marketing, business, design, analytics, AI automation,
-            HR, and engineering tracks with guided mentorship.
+          <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-[#c2becb] sm:text-base">
+            Every internship track costs a flat <strong className="text-emerald-300">₹{INTERNSHIP_FEE_INR} INR</strong> and
+            includes end-to-end practical skill training, official documentation, verifiable QR credentials, and performance incentives.
           </p>
-        </div>
 
-        {/* Application Box */}
-        <div className="relative mt-10 rounded-3xl border border-[#3f3b49] bg-[#111013]/90 p-6 shadow-2xl backdrop-blur-xl sm:p-10">
+          {/* Header Benefits & Pricing Strip */}
+          <div className="mt-8 rounded-3xl border border-[#3a3545] bg-[#111015]/95 p-5 sm:p-6 shadow-2xl text-left">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#252230] pb-4 mb-5">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#a77aff]">
+                  What You Get in Every Internship Track
+                </p>
+                <p className="mt-0.5 text-xs text-[#aaa6b5]">
+                  Open to students from all academic backgrounds — choose your domain below after reviewing benefits.
+                </p>
+              </div>
+              <div className="shrink-0 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2 text-center sm:text-right">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                  All Tracks Registration Fee
+                </span>
+                <span className="text-2xl font-black text-white">
+                  ₹{INTERNSHIP_FEE_INR} <span className="text-xs font-bold text-emerald-300">INR</span>
+                </span>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {INTERNSHIP_BENEFITS.map((item) => {
+                const Icon = item.icon
+                return (
+                  <div
+                    key={item.title}
+                    className="rounded-2xl border border-[#272332] bg-[#16141d] p-4 flex flex-col gap-2"
+                  >
+                    <div className="flex size-9 items-center justify-center rounded-xl border border-[#7727ff]/35 bg-[#7727ff]/15 text-[#b58cff]">
+                      <Icon size={17} />
+                    </div>
+                    <h2 className="text-xs font-bold text-white">{item.title}</h2>
+                    <p className="text-[11px] leading-relaxed text-[#9e9aae]">{item.subtitle}</p>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* FOLLOWED BY INTERNSHIPS & FORM */}
+        <div className="relative mt-8 rounded-3xl border border-[#3f3b49] bg-[#111013]/90 p-6 shadow-2xl backdrop-blur-xl sm:p-10">
           {submitSuccess ? (
-            <div className="py-12 text-center" role="status" aria-live="polite">
+            <div className="py-10 text-center" role="status" aria-live="polite">
               <div className="mx-auto flex size-16 items-center justify-center rounded-2xl border border-[#22c55e]/30 bg-[#22c55e]/15 text-[#22c55e] shadow-[0_0_30px_#22c55e33]">
                 <CheckCircle2 size={32} />
               </div>
 
-              <h2 className="mt-6 text-2xl font-black text-white sm:text-3xl">Application Received!</h2>
-              <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-[#aaa6b5]">
+              <h2 className="mt-6 text-2xl font-black text-white sm:text-3xl">
+                Application &amp; Payment Recorded!
+              </h2>
+              <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-[#aaa6b5]">
                 Thank you for applying for{' '}
                 <strong className="text-white">{selectedProgram?.title || 'our internship program'}</strong>,{' '}
-                <strong className="text-white">{formData.applicantName}</strong>. Our mentors review applications on a
-                rolling basis and will reach out to <span className="text-[#a77aff]">{formData.email}</span> within 3–5
-                business days.
+                <strong className="text-white">{formData.applicantName}</strong>. Your ₹{INTERNSHIP_FEE_INR} INR payment
+                reference has been submitted to our admin team.
               </p>
+
+              <div className="mx-auto mt-6 max-w-md rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-left text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#c2becb]">Amount Paid:</span>
+                  <strong className="text-white font-bold">₹{INTERNSHIP_FEE_INR} INR</strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#c2becb]">Transaction / UTR:</span>
+                  <code className="font-mono font-bold text-[#c8b4ff]">{submittedUtr}</code>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#c2becb]">Payment Status:</span>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold uppercase text-amber-300">
+                    <Clock size={11} className="animate-pulse" /> Verifying
+                  </span>
+                </div>
+                <p className="pt-1 text-[11px] text-amber-200/80 border-t border-amber-500/20">
+                  Admin will verify your UTR shortly and mark the payment status as <strong>Success</strong>, after
+                  which updates will be sent to <span className="text-white">{formData.email}</span>.
+                </p>
+              </div>
 
               <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={() => {
                     setSubmitSuccess(false)
+                    setSubmittedUtr('')
                     setFormData({
                       applicantName: '',
                       email: '',
                       phone: '',
                       programId: programs[0]?.id || '',
                       coverLetter: '',
+                      utrNumber: '',
                     })
                     setResumeFile(null)
                   }}
@@ -235,7 +378,7 @@ export default function ApplyPage() {
               </div>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} method="POST" aria-labelledby={formHeadingId} className="space-y-6">
+            <form onSubmit={handleSubmit} method="POST" aria-labelledby={formHeadingId} className="space-y-8">
               {errorMessage && (
                 <div
                   role="alert"
@@ -246,12 +389,12 @@ export default function ApplyPage() {
                 </div>
               )}
 
-              {/* Program Selector */}
+              {/* STEP 1: INTERNSHIP TRACKS */}
               <fieldset className="space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <legend className="text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                    Select Internship Program <span aria-hidden="true">*</span>{' '}
-                    <span className="ml-1 text-[#a77aff]">({programs.length} Tracks)</span>
+                    1. Choose Your Internship Track <span aria-hidden="true">*</span>{' '}
+                    <span className="ml-1 text-[#a77aff]">({programs.length} Tracks · ₹{INTERNSHIP_FEE_INR} Each)</span>
                   </legend>
 
                   {/* Search & Eligibility Filter */}
@@ -372,6 +515,9 @@ export default function ApplyPage() {
                             >
                               {eligibility}
                             </span>
+                            <span className="text-[11px] font-black text-white bg-[#231f2e] px-2 py-0.5 rounded-md">
+                              ₹{INTERNSHIP_FEE_INR} INR
+                            </span>
                           </div>
                         </label>
                       )
@@ -394,123 +540,232 @@ export default function ApplyPage() {
                 )}
               </fieldset>
 
-              {/* Personal Details */}
-              <div className="grid gap-5 sm:grid-cols-2">
+              {/* STEP 2: CANDIDATE DETAILS */}
+              <div className="border-t border-[#272332] pt-6 space-y-5">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                  2. Fill Candidate Details
+                </p>
+
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor={nameId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                      Full Name <span aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id={nameId}
+                      name="applicantName"
+                      type="text"
+                      required
+                      autoComplete="name"
+                      enterKeyHint="next"
+                      value={formData.applicantName}
+                      onChange={(e) => setFormData({ ...formData, applicantName: e.target.value })}
+                      placeholder="e.g. Rahul Sharma"
+                      className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor={emailId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                      Email Address <span aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id={emailId}
+                      name="email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="next"
+                      value={formData.email}
+                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                      placeholder="you@example.com"
+                      className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label htmlFor={nameId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                    Full Name <span aria-hidden="true">*</span>
+                  <label htmlFor={phoneId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                    Phone Number
                   </label>
                   <input
-                    id={nameId}
-                    name="applicantName"
-                    type="text"
-                    required
-                    autoComplete="name"
+                    id={phoneId}
+                    name="phone"
+                    type="tel"
+                    autoComplete="tel"
+                    inputMode="tel"
                     enterKeyHint="next"
-                    value={formData.applicantName}
-                    onChange={(e) => setFormData({ ...formData, applicantName: e.target.value })}
-                    placeholder="e.g. Rahul Sharma"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    placeholder="+91 98765 43210"
                     className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
                   />
                 </div>
 
+                {/* Resume Upload */}
                 <div>
-                  <label htmlFor={emailId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                    Email Address <span aria-hidden="true">*</span>
+                  <label htmlFor={resumeId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                    Resume / CV (PDF, DOCX, JPG, PNG)
                   </label>
-                  <input
-                    id={emailId}
-                    name="email"
-                    type="email"
-                    required
-                    autoComplete="email"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    enterKeyHint="next"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="you@example.com"
+                  <div className="relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#3a3545] bg-[#16141c] p-5 transition-all hover:border-[#7727ff88] focus-within:border-[#7727ff]">
+                    <input
+                      id={resumeId}
+                      name="resume"
+                      type="file"
+                      accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                      aria-describedby={resumeHelpId}
+                      onChange={handleFileChange}
+                      className="absolute inset-0 cursor-pointer opacity-0"
+                    />
+                    <UploadCloud size={26} className="text-[#a77aff]" />
+                    <p className="mt-2 text-xs font-bold text-white">
+                      {resumeFile ? resumeFile.name : 'Click or drag your resume to upload'}
+                    </p>
+                    <p id={resumeHelpId} className="mt-1 text-[11px] text-[#8e8a99]">
+                      PDF, DOCX, JPG, or PNG up to 10MB (optional for beginner tracks)
+                    </p>
+
+                    {resumeFile && (
+                      <div className="relative z-10 mt-3 flex items-center gap-2 rounded-lg bg-[#252230] px-3 py-1.5 text-xs text-[#d0ccda]">
+                        <Paperclip size={13} className="text-[#a77aff]" />
+                        <span className="truncate max-w-[200px]">{resumeFile.name}</span>
+                        <button
+                          type="button"
+                          aria-label="Remove uploaded resume"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setResumeFile(null)
+                          }}
+                          className="ml-1 text-[#aaa6b5] hover:text-white"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Cover Letter / Notes */}
+                <div>
+                  <label htmlFor={coverLetterId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                    Brief Intro &amp; Goals
+                  </label>
+                  <textarea
+                    id={coverLetterId}
+                    name="coverLetter"
+                    rows={3}
+                    value={formData.coverLetter}
+                    onChange={(e) => setFormData({ ...formData, coverLetter: e.target.value })}
+                    placeholder="Tell us about your course, interests, or what skills you want to build..."
                     className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div>
-                <label htmlFor={phoneId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                  Phone Number
-                </label>
-                <input
-                  id={phoneId}
-                  name="phone"
-                  type="tel"
-                  autoComplete="tel"
-                  inputMode="tel"
-                  enterKeyHint="next"
-                  value={formData.phone}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  placeholder="+91 98765 43210"
-                  className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
-                />
-              </div>
-
-              {/* Resume Upload */}
-              <div>
-                <label htmlFor={resumeId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                  Resume / CV (PDF, DOCX)
-                </label>
-                <div className="relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#3a3545] bg-[#16141c] p-6 transition-all hover:border-[#7727ff88] focus-within:border-[#7727ff]">
-                  <input
-                    id={resumeId}
-                    name="resume"
-                    type="file"
-                    accept=".pdf,.doc,.docx"
-                    aria-describedby={resumeHelpId}
-                    onChange={handleFileChange}
-                    className="absolute inset-0 cursor-pointer opacity-0"
-                  />
-                  <UploadCloud size={28} className="text-[#a77aff]" />
-                  <p className="mt-2 text-xs font-bold text-white">
-                    {resumeFile ? resumeFile.name : 'Click or drag your resume to upload'}
-                  </p>
-                  <p id={resumeHelpId} className="mt-1 text-[11px] text-[#8e8a99]">
-                    PDF or DOCX up to 10MB (optional for beginner tracks)
-                  </p>
-
-                  {resumeFile && (
-                    <div className="relative z-10 mt-3 flex items-center gap-2 rounded-lg bg-[#252230] px-3 py-1.5 text-xs text-[#d0ccda]">
-                      <Paperclip size={13} className="text-[#a77aff]" />
-                      <span className="truncate max-w-[200px]">{resumeFile.name}</span>
-                      <button
-                        type="button"
-                        aria-label="Remove uploaded resume"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setResumeFile(null)
-                        }}
-                        className="ml-1 text-[#aaa6b5] hover:text-white"
-                      >
-                        <X size={13} />
-                      </button>
+              {/* STEP 3: ACTIVE QR PAYMENT & UTR BOX */}
+              <div className="border-t border-[#272332] pt-6">
+                <div className="rounded-2xl border border-[#7727ff]/40 bg-gradient-to-br from-[#171324] via-[#13121a] to-[#111015] p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <span className="text-xs font-bold uppercase tracking-wider text-[#b58cff] flex items-center gap-1.5">
+                        <QrCode size={15} /> 3. Pay ₹{INTERNSHIP_FEE_INR} INR &amp; Enter Transaction / UTR Number
+                      </span>
+                      <p className="mt-1 text-xs text-[#aaa6b5]">
+                        Scan the active agency QR code using Google Pay, PhonePe, Paytm, or any UPI app and enter your UTR below.
+                      </p>
                     </div>
-                  )}
-                </div>
-              </div>
+                    <span className="self-start shrink-0 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-sm font-black text-emerald-300">
+                      Payable: ₹{INTERNSHIP_FEE_INR} INR
+                    </span>
+                  </div>
 
-              {/* Cover Letter / Notes */}
-              <div>
-                <label htmlFor={coverLetterId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                  Brief Intro & Why DS Softwares?
-                </label>
-                <textarea
-                  id={coverLetterId}
-                  name="coverLetter"
-                  rows={4}
-                  value={formData.coverLetter}
-                  onChange={(e) => setFormData({ ...formData, coverLetter: e.target.value })}
-                  placeholder="Tell us about your course, interests, tools you've explored, or what you want to learn..."
-                  className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
-                />
+                  <div className="grid gap-6 md:grid-cols-12 items-center">
+                    {/* Active QR Code Box */}
+                    <div className="md:col-span-5 flex flex-col items-center rounded-2xl border border-[#2e293d] bg-[#0d0c12] p-4 text-center">
+                      {loadingQr ? (
+                        <div className="flex h-48 w-48 items-center justify-center text-xs text-[#8e8a99]">
+                          <Loader2 size={22} className="animate-spin text-[#7727ff]" />
+                        </div>
+                      ) : activeQr?.image_url ? (
+                        <>
+                          <div className="rounded-xl bg-white p-2.5 shadow-xl">
+                            <img
+                              src={activeQr.image_url}
+                              alt={activeQr.label}
+                              className="size-44 object-contain"
+                            />
+                          </div>
+                          <p className="mt-3 text-xs font-bold text-white">{activeQr.label}</p>
+                          {activeQr.upi_id && (
+                            <div className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-[#2b2735] bg-[#16141c] px-2.5 py-1">
+                              <code className="text-[11px] font-mono text-[#c8b4ff]">{activeQr.upi_id}</code>
+                              <button
+                                type="button"
+                                onClick={handleCopyUpi}
+                                aria-label="Copy UPI ID"
+                                className="text-[#aaa6b5] hover:text-white"
+                              >
+                                {copiedUpi ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="py-10 text-xs text-amber-300">
+                          No active payment QR code configured yet. Please contact the admin or check back shortly.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* UTR Input + Instructions */}
+                    <div className="md:col-span-7 space-y-4">
+                      <div className="rounded-xl border border-[#272332] bg-[#14121c] p-3.5 text-xs text-[#c2becb] space-y-1.5">
+                        <p className="font-bold text-white">Selected Track Summary:</p>
+                        <p>
+                          Track:{' '}
+                          <strong className="text-[#b58cff]">
+                            {selectedProgram?.title || 'Please select an internship above'}
+                          </strong>
+                        </p>
+                        <p>
+                          Includes:{' '}
+                          <span className="text-[#aaa6b5]">
+                            LOR Certificate, LOC Certificate, Skill Training, Verifiable Certificates &amp; Incentives
+                          </span>
+                        </p>
+                      </div>
+
+                      <div>
+                        <label htmlFor={utrId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#f7f5ff]">
+                          Transaction / UTR Number <span aria-hidden="true">*</span>
+                        </label>
+                        <input
+                          id={utrId}
+                          name="utrNumber"
+                          type="text"
+                          required
+                          minLength={6}
+                          autoCorrect="off"
+                          autoCapitalize="characters"
+                          spellCheck={false}
+                          enterKeyHint="done"
+                          aria-describedby={utrHelpId}
+                          value={formData.utrNumber}
+                          onChange={(e) => setFormData({ ...formData, utrNumber: e.target.value.toUpperCase() })}
+                          placeholder="e.g. 433918274651"
+                          className="w-full rounded-xl border border-[#3a3545] bg-[#18161f] px-4 py-3 font-mono text-base sm:text-sm font-bold tracking-wider text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
+                        />
+                        <p id={utrHelpId} className="mt-1.5 text-[11px] text-[#9e9aae]">
+                          Enter the 12-digit UPI Ref / UTR / Transaction ID shown in your payment receipt. Status will
+                          start as <strong className="text-amber-300">Verifying</strong> until confirmed by admin.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* Submit CTA */}
@@ -521,11 +776,12 @@ export default function ApplyPage() {
               >
                 {isSubmitting ? (
                   <>
-                    <Loader2 size={18} className="animate-spin" /> Uploading & Submitting...
+                    <Loader2 size={18} className="animate-spin" /> Recording Payment &amp; Application...
                   </>
                 ) : (
                   <>
-                    Submit Application <Send size={16} className="transition-transform group-hover:translate-x-1" />
+                    Submit Application &amp; Record ₹{INTERNSHIP_FEE_INR} Payment{' '}
+                    <Send size={16} className="transition-transform group-hover:translate-x-1" />
                   </>
                 )}
               </button>

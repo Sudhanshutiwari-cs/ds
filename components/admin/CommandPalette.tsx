@@ -26,7 +26,8 @@ import {
   Target,
   Users,
   BookOpen,
-  Bell
+  Bell,
+  QrCode
 } from 'lucide-react'
 import { useAdmin } from './AdminContext'
 
@@ -39,7 +40,8 @@ export default function CommandPalette() {
     services,
     contacts,
     blogPosts,
-    teamMembers
+    canAccessRoute,
+    hasPermission
   } = useAdmin()
 
   const [search, setSearch] = useState('')
@@ -71,6 +73,7 @@ export default function CommandPalette() {
     const allPages = [
       { name: 'Dashboard', href: '/admin', icon: Sparkles },
       { name: 'Internship Applications', href: '/admin/crm/applications', icon: GraduationCap },
+      { name: 'QR Codes & Payments', href: '/admin/crm/payments', icon: QrCode },
       { name: 'Batches & Squads', href: '/admin/crm/batches', icon: Layers },
       { name: 'Tasks Kanban', href: '/admin/crm/tasks', icon: CheckSquare },
       { name: 'Developer XP & Leaderboard', href: '/admin/crm/leaderboard', icon: Trophy },
@@ -92,7 +95,10 @@ export default function CommandPalette() {
       { name: 'Team Members', href: '/admin/team', icon: Users2 },
       { name: 'Site Settings', href: '/admin/settings', icon: Settings },
       { name: 'Live Website', href: '/', icon: ExternalLink, external: true },
-    ]
+    ].filter((page) => page.external || canAccessRoute(page.href))
+
+    const canManageCms = hasPermission('cms:manage')
+    const canViewContacts = hasPermission('contacts:view')
 
     if (!search.trim()) {
       return {
@@ -112,27 +118,35 @@ export default function CommandPalette() {
         p.href.toLowerCase().includes(q) ||
         (p.name === 'Stipends & Payslips' && ('salary payroll payment voucher'.includes(q)))
       ),
-      projects: projects.filter(p =>
-        p.title?.toLowerCase().includes(q) ||
-        p.client_name?.toLowerCase().includes(q) ||
-        p.category?.toLowerCase().includes(q)
-      ).slice(0, 4),
-      services: services.filter(s =>
-        s.name?.toLowerCase().includes(q) ||
-        s.description?.toLowerCase().includes(q)
-      ).slice(0, 4),
-      contacts: contacts.filter(c =>
-        c.name?.toLowerCase().includes(q) ||
-        c.company?.toLowerCase().includes(q) ||
-        c.email?.toLowerCase().includes(q) ||
-        c.project_type?.toLowerCase().includes(q)
-      ).slice(0, 4),
-      blogPosts: blogPosts.filter(b =>
-        b.title?.toLowerCase().includes(q) ||
-        b.category?.toLowerCase().includes(q)
-      ).slice(0, 4),
+      projects: canManageCms
+        ? projects.filter(p =>
+            p.title?.toLowerCase().includes(q) ||
+            p.client_name?.toLowerCase().includes(q) ||
+            p.category?.toLowerCase().includes(q)
+          ).slice(0, 4)
+        : [],
+      services: canManageCms
+        ? services.filter(s =>
+            s.name?.toLowerCase().includes(q) ||
+            s.description?.toLowerCase().includes(q)
+          ).slice(0, 4)
+        : [],
+      contacts: canViewContacts
+        ? contacts.filter(c =>
+            c.name?.toLowerCase().includes(q) ||
+            c.company?.toLowerCase().includes(q) ||
+            c.email?.toLowerCase().includes(q) ||
+            c.project_type?.toLowerCase().includes(q)
+          ).slice(0, 4)
+        : [],
+      blogPosts: canManageCms
+        ? blogPosts.filter(b =>
+            b.title?.toLowerCase().includes(q) ||
+            b.category?.toLowerCase().includes(q)
+          ).slice(0, 4)
+        : [],
     }
-  }, [search, projects, services, contacts, blogPosts])
+  }, [search, projects, services, contacts, blogPosts, canAccessRoute, hasPermission])
 
   const handleSelect = (href: string, external?: boolean) => {
     setCommandPaletteOpen(false)

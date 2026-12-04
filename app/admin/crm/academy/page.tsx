@@ -20,8 +20,11 @@ import {
   crmSupabase,
   LearningModule,
 } from '@/lib/crm-supabase'
+import { useAdmin } from '@/components/admin/AdminContext'
 
 export default function CrmAcademyPage() {
+  const { hasPermission } = useAdmin()
+  const canManageAcademy = hasPermission('crm:academy:manage')
   const [modules, setModules] = useState<LearningModule[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedTrack, setSelectedTrack] = useState<string>('all')
@@ -55,6 +58,10 @@ export default function CrmAcademyPage() {
 
   const handleCreateModule = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!canManageAcademy) {
+      alert('Permission denied: Only Operations Manager or Super Admin can publish new curriculum modules.')
+      return
+    }
     if (!form.title || !form.description) return
 
     setSaving(true)
@@ -128,13 +135,19 @@ export default function CrmAcademyPage() {
             <span>Sync</span>
           </button>
 
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-500/20 hover:brightness-110"
-          >
-            <Plus size={15} />
-            <span>Create Learning Module</span>
-          </button>
+          {canManageAcademy ? (
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-500/20 hover:brightness-110"
+            >
+              <Plus size={15} />
+              <span>Create Learning Module</span>
+            </button>
+          ) : (
+            <span className="rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3 py-2 text-[11px] font-semibold text-[#a0a0b0]">
+              Curriculum View-Only Mode
+            </span>
+          )}
         </div>
       </div>
 

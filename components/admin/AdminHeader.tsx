@@ -31,7 +31,12 @@ export default function AdminHeader() {
     error,
     success,
     setError,
-    setSuccess
+    setSuccess,
+    adminEmail,
+    adminName,
+    roleInfo,
+    hasPermission,
+    canAccessRoute
   } = useAdmin()
 
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -50,6 +55,7 @@ export default function AdminHeader() {
     if (path.startsWith('/admin/media')) return 'Media Library'
     if (path.startsWith('/admin/settings')) return 'Site Settings'
     if (path.startsWith('/admin/crm/applications')) return 'Internship Applications'
+    if (path.startsWith('/admin/crm/payments')) return 'QR Codes & Payments'
     if (path.startsWith('/admin/crm/batches')) return 'Batches & Squads'
     if (path.startsWith('/admin/crm/tasks')) return 'Tasks Kanban Board'
     if (path.startsWith('/admin/crm/leaderboard')) return 'Developer XP & Leaderboard'
@@ -80,7 +86,9 @@ export default function AdminHeader() {
             </button>
             <div>
               <h2 className="text-lg font-bold text-white">{getPageTitle(pathname)}</h2>
-              <p className="text-xs text-[#a0a0b0] hidden sm:block">Welcome back, Admin</p>
+              <p className="text-xs text-[#a0a0b0] hidden sm:block">
+                Welcome back, {adminName} · <span className="text-[#c8b4ff] font-medium">{roleInfo.shortLabel}</span>
+              </p>
             </div>
           </div>
 
@@ -121,67 +129,69 @@ export default function AdminHeader() {
               </kbd>
             </button>
 
-            {/* Notifications Dropdown */}
-            <div className="relative">
-              <button
-                onClick={() => setNotificationsOpen(!notificationsOpen)}
-                className="relative p-2 rounded-xl bg-[#1a1a24] hover:bg-[#252533] border border-[#2a2a35] text-[#a0a0b0] hover:text-white transition-colors"
-                title="Notifications"
-              >
-                <Bell size={16} />
-                {newContactsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-[10px] font-bold text-white rounded-full flex items-center justify-center animate-pulse">
-                    {newContactsCount}
-                  </span>
-                )}
-              </button>
+            {/* Notifications Dropdown (only when role has contacts:view permission) */}
+            {hasPermission('contacts:view') && (
+              <div className="relative">
+                <button
+                  onClick={() => setNotificationsOpen(!notificationsOpen)}
+                  className="relative p-2 rounded-xl bg-[#1a1a24] hover:bg-[#252533] border border-[#2a2a35] text-[#a0a0b0] hover:text-white transition-colors"
+                  title="Notifications"
+                >
+                  <Bell size={16} />
+                  {newContactsCount > 0 && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-[10px] font-bold text-white rounded-full flex items-center justify-center animate-pulse">
+                      {newContactsCount}
+                    </span>
+                  )}
+                </button>
 
-              {notificationsOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setNotificationsOpen(false)}
-                  />
-                  <div className="absolute right-0 mt-2 w-80 bg-[#131318] border border-[#2a2a35] rounded-2xl shadow-2xl p-4 z-50 animate-in fade-in zoom-in-95 duration-150">
-                    <div className="flex items-center justify-between pb-3 border-b border-[#2a2a35]">
-                      <h4 className="font-semibold text-sm text-white">Notifications</h4>
-                      <span className="text-xs text-[#a77aff] font-medium">{newContactsCount} unread</span>
+                {notificationsOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setNotificationsOpen(false)}
+                    />
+                    <div className="absolute right-0 mt-2 w-80 bg-[#131318] border border-[#2a2a35] rounded-2xl shadow-2xl p-4 z-50 animate-in fade-in zoom-in-95 duration-150">
+                      <div className="flex items-center justify-between pb-3 border-b border-[#2a2a35]">
+                        <h4 className="font-semibold text-sm text-white">Notifications</h4>
+                        <span className="text-xs text-[#a77aff] font-medium">{newContactsCount} unread</span>
+                      </div>
+                      <div className="mt-3 space-y-2 max-h-64 overflow-y-auto scrollbar-thin">
+                        {contacts.filter((c: any) => !c.is_read).length === 0 ? (
+                          <p className="text-xs text-[#a0a0b0] text-center py-4">No unread notifications</p>
+                        ) : (
+                          contacts.filter((c: any) => !c.is_read).slice(0, 5).map((contact: any) => (
+                            <Link
+                              key={contact.id}
+                              href="/admin/contacts"
+                              onClick={() => setNotificationsOpen(false)}
+                              className="block p-2.5 rounded-xl hover:bg-[#1a1a24] transition-colors border border-transparent hover:border-[#2a2a35]"
+                            >
+                              <div className="flex items-center gap-2">
+                                <Mail size={13} className="text-[#a77aff] shrink-0" />
+                                <p className="text-xs font-medium text-white truncate">{contact.name}</p>
+                              </div>
+                              <p className="text-[11px] text-[#a0a0b0] truncate mt-0.5">
+                                {contact.company ? `${contact.company}: ` : ''}{contact.message || 'New contact inquiry'}
+                              </p>
+                            </Link>
+                          ))
+                        )}
+                      </div>
+                      <div className="pt-3 mt-2 border-t border-[#2a2a35] text-center">
+                        <Link
+                          href="/admin/contacts"
+                          onClick={() => setNotificationsOpen(false)}
+                          className="text-xs text-[#a77aff] hover:underline"
+                        >
+                          View all inquiries
+                        </Link>
+                      </div>
                     </div>
-                    <div className="mt-3 space-y-2 max-h-64 overflow-y-auto scrollbar-thin">
-                      {contacts.filter((c: any) => !c.is_read).length === 0 ? (
-                        <p className="text-xs text-[#a0a0b0] text-center py-4">No unread notifications</p>
-                      ) : (
-                        contacts.filter((c: any) => !c.is_read).slice(0, 5).map((contact: any) => (
-                          <Link
-                            key={contact.id}
-                            href="/admin/contacts"
-                            onClick={() => setNotificationsOpen(false)}
-                            className="block p-2.5 rounded-xl hover:bg-[#1a1a24] transition-colors border border-transparent hover:border-[#2a2a35]"
-                          >
-                            <div className="flex items-center gap-2">
-                              <Mail size={13} className="text-[#a77aff] shrink-0" />
-                              <p className="text-xs font-medium text-white truncate">{contact.name}</p>
-                            </div>
-                            <p className="text-[11px] text-[#a0a0b0] truncate mt-0.5">
-                              {contact.company ? `${contact.company}: ` : ''}{contact.message || 'New contact inquiry'}
-                            </p>
-                          </Link>
-                        ))
-                      )}
-                    </div>
-                    <div className="pt-3 mt-2 border-t border-[#2a2a35] text-center">
-                      <Link
-                        href="/admin/contacts"
-                        onClick={() => setNotificationsOpen(false)}
-                        className="text-xs text-[#a77aff] hover:underline"
-                      >
-                        View all inquiries
-                      </Link>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
+                  </>
+                )}
+              </div>
+            )}
 
             {/* User Profile Menu */}
             <div className="relative">
@@ -192,7 +202,7 @@ export default function AdminHeader() {
                 <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#7727ff] to-[#6417ed] flex items-center justify-center text-white">
                   <User size={14} />
                 </div>
-                <span className="hidden md:inline text-xs font-medium text-white">Admin</span>
+                <span className="hidden md:inline text-xs font-medium text-white">{roleInfo.shortLabel}</span>
                 <ChevronDown size={14} className="text-[#a0a0b0]" />
               </button>
 
@@ -204,16 +214,21 @@ export default function AdminHeader() {
                   />
                   <div className="absolute right-0 mt-2 w-56 bg-[#131318] border border-[#2a2a35] rounded-2xl shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
                     <div className="p-3 border-b border-[#2a2a35] mb-1">
-                      <p className="text-xs font-semibold text-white">Admin User</p>
-                      <p className="text-[11px] text-[#a0a0b0] truncate">admin@dssoftwares.in</p>
+                      <p className="text-xs font-semibold text-white">{adminName}</p>
+                      <p className="text-[11px] text-[#a0a0b0] truncate">{adminEmail}</p>
+                      <span className={`mt-1.5 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${roleInfo.badgeClass}`}>
+                        {roleInfo.shortLabel}
+                      </span>
                     </div>
-                    <Link
-                      href="/admin/settings"
-                      onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2 px-3 py-2 text-xs text-[#d7d3de] hover:text-white hover:bg-[#1a1a24] rounded-xl transition-colors"
-                    >
-                      Site Settings
-                    </Link>
+                    {canAccessRoute('/admin/settings') && (
+                      <Link
+                        href="/admin/settings"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center gap-2 px-3 py-2 text-xs text-[#d7d3de] hover:text-white hover:bg-[#1a1a24] rounded-xl transition-colors"
+                      >
+                        Site Settings
+                      </Link>
+                    )}
                     <a
                       href="/"
                       target="_blank"

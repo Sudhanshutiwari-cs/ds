@@ -17,9 +17,11 @@ import {
   Loader2,
   Mail,
   Phone,
+  QrCode,
   RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Sparkles,
   UserCheck,
   UserX,
@@ -30,9 +32,12 @@ import {
   crmSupabase,
   Application,
   ApplicationStatus,
+  fetchSignedResumeUrl,
   screenApplicationWithAI,
   generateOfferLetter,
+  verifyApplicationPayment,
 } from '@/lib/crm-supabase'
+import { useAdmin } from '@/components/admin/AdminContext'
 
 const statusColors: Record<ApplicationStatus, { bg: string; text: string; border: string }> = {
   applied: { bg: 'bg-blue-500/10', text: 'text-blue-400', border: 'border-blue-500/30' },
@@ -44,12 +49,23 @@ const statusColors: Record<ApplicationStatus, { bg: string; text: string; border
 }
 
 export default function CrmApplicationsPage() {
+  const { adminRole, adminName } = useAdmin()
   const [applications, setApplications] = useState<Application[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [verifyingPayId, setVerifyingPayId] = useState<string | null>(null)
   const [screeningId, setScreeningId] = useState<string | null>(null)
+  const [openingResumeId, setOpeningResumeId] = useState<string | null>(null)
+
+  // Resume Preview Modal
+  const [resumeModal, setResumeModal] = useState<{
+    applicantName: string
+    url: string
+    path: string
+    ext: string
+  } | null>(null)
 
   // AI Insights Modal
   const [aiModalApp, setAiModalApp] = useState<Application | null>(null)
@@ -184,19 +200,58 @@ export default function CrmApplicationsPage() {
     setTimeout(() => setCopiedOfferLink(false), 2500)
   }
 
-  const handleDownloadResume = async (resumePath: string) => {
+  const handleVerifyInlinePayment = async (app: Application) => {
+    setVerifyingPayId(app.id)
     try {
-      const { data, error } = await crmSupabase.storage
-        .from('resumes')
-        .createSignedUrl(resumePath, 60)
+      await verifyApplicationPayment(
+        {
+          applicationId: app.id,
+          status: 'success',
+          verifiedBy: adminName || 'Admin',
+        },
+        adminRole
+      )
+      setApplications((prev) =>
+        prev.map((a) =>
+          a.id === app.id
+            ? {
+                ...a,
+                payment_status: 'success',
+                payment_verified_by: adminName || 'Admin',
+                payment_verified_at: new Date().toISOString(),
+              }
+            : a
+        )
+      )
+    } catch (err: any) {
+      alert(`Payment verification error: ${err.message || err}`)
+    } finally {
+      setVerifyingPayId(null)
+    }
+  }
 
-      if (error || !data?.signedUrl) {
-        alert('Could not generate download URL. File might have been uploaded anonymously or moved.')
-      } else {
-        window.open(data.signedUrl, '_blank')
+  const handleDownloadResume = async (app: Application) => {
+    if (!app.resume_path) return
+    setOpeningResumeId(app.id)
+    try {
+      const { url, error } = await fetchSignedResumeUrl(app.resume_path, adminRole)
+      if (!url) {
+        alert(error || 'Could not generate download URL for this resume.')
+        return
       }
-    } catch (err) {
+      const cleanPath = app.resume_path.split('?')[0]
+      const ext = (cleanPath.split('.').pop() || '').toLowerCase()
+      setResumeModal({
+        applicantName: app.applicant_name,
+        url,
+        path: app.resume_path,
+        ext,
+      })
+    } catch (err: any) {
       console.error(err)
+      alert(err?.message || 'Failed to open resume.')
+    } finally {
+      setOpeningResumeId(null)
     }
   }
 
@@ -236,6 +291,14 @@ export default function CrmApplicationsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href="/admin/crm/payments"
+            className="flex items-center gap-1.5 rounded-xl border border-[#7727ff]/40 bg-[#7727ff]/15 px-3.5 py-2 text-xs font-bold text-[#c8b4ff] transition-all hover:bg-[#7727ff]/25"
+          >
+            <QrCode size={14} />
+            <span>QR &amp; Payments Ledger</span>
+          </Link>
+
           <a
             href="/apply"
             target="_blank"
@@ -338,6 +401,7 @@ export default function CrmApplicationsPage() {
                 <tr>
                   <th className="px-5 py-3.5 font-semibold">Candidate</th>
                   <th className="px-5 py-3.5 font-semibold">Program</th>
+                  <th className="px-5 py-3.5 font-semibold">Payment / UTR</th>
                   <th className="px-5 py-3.5 font-semibold">AI Fit Score</th>
                   <th className="px-5 py-3.5 font-semibold">Resume</th>
                   <th className="px-5 py-3.5 font-semibold">Status</th>
@@ -372,6 +436,46 @@ export default function CrmApplicationsPage() {
                         </span>
                         {app.programs?.department && (
                           <span className="block text-[11px] text-[#808095]">{app.programs.department}</span>
+                        )}
+                      </td>
+
+                      {/* PAYMENT / UTR STATUS */}
+                      <td className="px-5 py-4">
+                        {app.payment_utr ? (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-white">₹{app.payment_amount || 100}</span>
+                              {app.payment_status === 'success' ? (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                                  <CheckCircle2 size={10} /> Success
+                                </span>
+                              ) : app.payment_status === 'rejected' ? (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-300">
+                                  <XCircle size={10} /> Rejected
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300">
+                                  <Clock size={10} className="animate-pulse" /> Verifying
+                                </span>
+                              )}
+                            </div>
+                            <code className="block text-[10px] font-mono text-[#a77aff]">
+                              UTR: {app.payment_utr}
+                            </code>
+                            {app.payment_status !== 'success' && (
+                              <button
+                                type="button"
+                                disabled={verifyingPayId === app.id}
+                                onClick={() => handleVerifyInlinePayment(app)}
+                                className="inline-flex items-center gap-1 rounded-md bg-emerald-600/20 border border-emerald-500/40 px-2 py-0.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-600/35 disabled:opacity-50"
+                              >
+                                <ShieldCheck size={10} />
+                                {verifyingPayId === app.id ? 'Verifying...' : 'Verify Success'}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-[#606070]">Legacy / Unpaid</span>
                         )}
                       </td>
 
@@ -413,10 +517,19 @@ export default function CrmApplicationsPage() {
                       <td className="px-5 py-4">
                         {app.resume_path ? (
                           <button
-                            onClick={() => handleDownloadResume(app.resume_path!)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#3a3545] bg-[#1a1722] px-2.5 py-1 text-[11px] font-semibold text-[#a77aff] hover:bg-[#252230]"
+                            onClick={() => handleDownloadResume(app)}
+                            disabled={openingResumeId === app.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#3a3545] bg-[#1a1722] px-2.5 py-1 text-[11px] font-semibold text-[#a77aff] hover:bg-[#252230] disabled:opacity-60"
                           >
-                            <Download size={12} /> View Resume
+                            {openingResumeId === app.id ? (
+                              <>
+                                <Loader2 size={12} className="animate-spin" /> Loading...
+                              </>
+                            ) : (
+                              <>
+                                <Eye size={12} /> View Resume
+                              </>
+                            )}
                           </button>
                         ) : (
                           <span className="text-[11px] text-[#606070]">No resume</span>
@@ -724,6 +837,84 @@ export default function CrmApplicationsPage() {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: CANDIDATE RESUME VIEWER */}
+      {resumeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-4xl rounded-2xl border border-[#3a3545] bg-[#131318] p-5 shadow-2xl flex flex-col max-h-[92vh]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#2a2a35]">
+              <div className="flex items-center gap-2.5">
+                <div className="rounded-xl bg-[#7727ff]/20 p-2 text-[#a77aff]">
+                  <FileText size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">{resumeModal.applicantName} — Resume</h3>
+                  <p className="text-[11px] font-mono text-[#808095]">{resumeModal.path}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <a
+                  href={resumeModal.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#3a3545] bg-[#1a1a24] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#252532]"
+                >
+                  <ExternalLink size={13} /> Open Tab
+                </a>
+                <a
+                  href={resumeModal.url}
+                  download
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#6417ed] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#7727ff]"
+                >
+                  <Download size={13} /> Download
+                </a>
+                <button
+                  onClick={() => setResumeModal(null)}
+                  aria-label="Close resume viewer"
+                  className="rounded-lg p-1.5 text-[#a0a0b0] hover:bg-[#1a1a24] hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 flex-1 overflow-auto rounded-xl border border-[#2a2a35] bg-[#0c0b0f] p-3 flex items-center justify-center min-h-[420px]">
+              {['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(resumeModal.ext) ? (
+                <img
+                  src={resumeModal.url}
+                  alt={`${resumeModal.applicantName} resume`}
+                  className="max-h-[70vh] w-auto rounded-lg object-contain shadow-lg"
+                />
+              ) : resumeModal.ext === 'pdf' ? (
+                <iframe
+                  src={resumeModal.url}
+                  title={`${resumeModal.applicantName} Resume PDF`}
+                  className="h-[70vh] w-full rounded-lg bg-white"
+                />
+              ) : (
+                <div className="py-12 text-center space-y-3">
+                  <FileText size={40} className="mx-auto text-[#a77aff]" />
+                  <p className="text-sm font-semibold text-white">
+                    Document format (.{resumeModal.ext || 'file'}) cannot be previewed inline
+                  </p>
+                  <p className="text-xs text-[#a0a0b0]">
+                    Use Download or Open Tab above to view the candidate&rsquo;s file locally.
+                  </p>
+                  <a
+                    href={resumeModal.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#6417ed] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#7727ff]"
+                  >
+                    <Download size={14} /> Download Resume
+                  </a>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

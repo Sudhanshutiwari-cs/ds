@@ -36,6 +36,7 @@ import {
   Team,
   Intern,
 } from '@/lib/crm-supabase'
+import { useAdmin } from '@/components/admin/AdminContext'
 
 const columns: { id: TaskStatus; label: string; bg: string; border: string; accent: string }[] = [
   { id: 'todo', label: 'To Do', bg: 'bg-blue-500/10', border: 'border-blue-500/30', accent: 'text-blue-400' },
@@ -52,6 +53,9 @@ const priorityColors: Record<TaskPriority, { bg: string; text: string; dot: stri
 }
 
 export default function CrmTasksPage() {
+  const { hasPermission } = useAdmin()
+  const canDeleteTasks = hasPermission('crm:tasks:delete')
+
   const [tasks, setTasks] = useState<Task[]>([])
   const [teams, setTeams] = useState<Team[]>([])
   const [interns, setInterns] = useState<Intern[]>([])
@@ -166,6 +170,10 @@ export default function CrmTasksPage() {
 
   // Delete Task
   const handleDeleteTask = async (taskId: string) => {
+    if (!canDeleteTasks) {
+      alert('Permission denied: Only Operations Manager or Super Admin can delete tasks.')
+      return
+    }
     if (!confirm('Are you sure you want to delete this task?')) return
     setTasks((prev) => prev.filter((t) => t.id !== taskId))
     try {
@@ -486,13 +494,17 @@ export default function CrmTasksPage() {
                               >
                                 Edit
                               </button>
-                              <span className="text-[#3a3545]">·</span>
-                              <button
-                                onClick={() => handleDeleteTask(task.id)}
-                                className="text-[11px] text-rose-400 hover:underline"
-                              >
-                                Delete
-                              </button>
+                              {canDeleteTasks && (
+                                <>
+                                  <span className="text-[#3a3545]">·</span>
+                                  <button
+                                    onClick={() => handleDeleteTask(task.id)}
+                                    className="text-[11px] text-rose-400 hover:underline"
+                                  >
+                                    Delete
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -732,13 +744,17 @@ export default function CrmTasksPage() {
               </div>
 
               <div className="flex justify-between items-center pt-3 border-t border-[#2a2a35]">
-                <button
-                  type="button"
-                  onClick={() => handleDeleteTask(selectedTask.id)}
-                  className="text-xs font-semibold text-rose-400 hover:underline"
-                >
-                  Delete Task
-                </button>
+                {canDeleteTasks ? (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTask(selectedTask.id)}
+                    className="text-xs font-semibold text-rose-400 hover:underline"
+                  >
+                    Delete Task
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-[#808095]">Task deletion reserved for Managers</span>
+                )}
 
                 <div className="flex gap-2">
                   <button

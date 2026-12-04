@@ -14,6 +14,7 @@ import {
   FileText,
   Filter,
   GraduationCap,
+  KeyRound,
   Loader2,
   Mail,
   MessageCircle,
@@ -33,6 +34,8 @@ import {
   crmSupabase,
   Application,
   ApplicationStatus,
+  ProvisionedInternCredentials,
+  adminResetInternCredentials,
   buildWhatsAppUrl,
   fetchSignedResumeUrl,
   screenApplicationWithAI,
@@ -40,6 +43,7 @@ import {
   verifyApplicationPayment,
 } from '@/lib/crm-supabase'
 import { useAdmin } from '@/components/admin/AdminContext'
+import { WhatsAppCredentialsModal } from '@/components/admin/WhatsAppCredentialsModal'
 
 const statusColors: Record<ApplicationStatus, { bg: string; text: string; border: string }> = {
   applied: { bg: 'bg-blue-500/10', text: 'text-blue-400', border: 'border-blue-500/30' },
@@ -60,6 +64,11 @@ export default function CrmApplicationsPage() {
   const [verifyingPayId, setVerifyingPayId] = useState<string | null>(null)
   const [screeningId, setScreeningId] = useState<string | null>(null)
   const [openingResumeId, setOpeningResumeId] = useState<string | null>(null)
+  const [sendingCredsId, setSendingCredsId] = useState<string | null>(null)
+  const [credsModal, setCredsModal] = useState<{
+    applicantName: string
+    credentials: ProvisionedInternCredentials
+  } | null>(null)
 
   // Resume Preview Modal
   const [resumeModal, setResumeModal] = useState<{
@@ -201,6 +210,30 @@ export default function CrmApplicationsPage() {
     navigator.clipboard.writeText(createdOffer.url)
     setCopiedOfferLink(true)
     setTimeout(() => setCopiedOfferLink(false), 2500)
+  }
+
+  const handleSendCredentialsWhatsApp = async (app: Application) => {
+    setSendingCredsId(app.id)
+    try {
+      const credentials = await adminResetInternCredentials(app.id, adminRole)
+      setApplications((prev) =>
+        prev.map((a) =>
+          a.id === app.id
+            ? {
+                ...a,
+                intern_user_id: credentials.userId,
+                portal_login_id: credentials.loginId,
+                credentials_provisioned_at: new Date().toISOString(),
+              }
+            : a
+        )
+      )
+      setCredsModal({ applicantName: app.applicant_name, credentials })
+    } catch (err: any) {
+      alert(`Failed to generate intern credentials: ${err?.message || err}`)
+    } finally {
+      setSendingCredsId(null)
+    }
   }
 
   const handleVerifyInlinePayment = async (app: Application) => {
@@ -455,6 +488,11 @@ export default function CrmApplicationsPage() {
                           ) : (
                             <span className="text-[11px] text-amber-300">No mobile recorded</span>
                           )}
+                          {app.portal_login_id && (
+                            <span className="block text-[10px] font-mono text-cyan-300">
+                              Portal ID: {app.portal_login_id}
+                            </span>
+                          )}
                           {app.email && (
                             <span className="flex items-center gap-1 text-[10px] text-[#808095]">
                               <Mail size={10} /> {app.email}
@@ -590,6 +628,23 @@ export default function CrmApplicationsPage() {
                               <MessageCircle size={11} />
                               <span>WhatsApp</span>
                             </a>
+                          )}
+
+                          {app.phone && (
+                            <button
+                              type="button"
+                              disabled={sendingCredsId === app.id}
+                              onClick={() => handleSendCredentialsWhatsApp(app)}
+                              title="Generate/reset Intern Portal ID & Password to send on WhatsApp"
+                              className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50 transition-colors"
+                            >
+                              {sendingCredsId === app.id ? (
+                                <Loader2 size={11} className="animate-spin" />
+                              ) : (
+                                <KeyRound size={11} />
+                              )}
+                              <span>ID &amp; Pass</span>
+                            </button>
                           )}
 
                           <button
@@ -982,6 +1037,12 @@ export default function CrmApplicationsPage() {
           </div>
         </div>
       )}
+
+      <WhatsAppCredentialsModal
+        applicantName={credsModal?.applicantName || ''}
+        credentials={credsModal?.credentials || null}
+        onClose={() => setCredsModal(null)}
+      />
     </div>
   )
 }

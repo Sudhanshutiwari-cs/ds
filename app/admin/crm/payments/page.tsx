@@ -9,6 +9,7 @@ import {
   Clock,
   Copy,
   CreditCard,
+  KeyRound,
   Loader2,
   MessageCircle,
   Phone,
@@ -26,6 +27,8 @@ import {
   INTERNSHIP_FEE_INR,
   PaymentQrCode,
   ApplicationPayment,
+  ProvisionedInternCredentials,
+  adminResetInternCredentials,
   buildWhatsAppUrl,
   fetchPaymentQrCodes,
   uploadAndCreateQrCode,
@@ -35,6 +38,7 @@ import {
   verifyApplicationPayment,
 } from '@/lib/crm-supabase'
 import { useAdmin } from '@/components/admin/AdminContext'
+import { WhatsAppCredentialsModal } from '@/components/admin/WhatsAppCredentialsModal'
 
 const paymentStatusBadges: Record<
   'verifying' | 'success' | 'rejected',
@@ -74,6 +78,11 @@ export default function CrmPaymentsPage() {
   const [copiedUtrId, setCopiedUtrId] = useState<string | null>(null)
   const [verifyingId, setVerifyingId] = useState<string | null>(null)
   const [activatingQrId, setActivatingQrId] = useState<string | null>(null)
+  const [sendingCredsPayId, setSendingCredsPayId] = useState<string | null>(null)
+  const [credsModal, setCredsModal] = useState<{
+    applicantName: string
+    credentials: ProvisionedInternCredentials
+  } | null>(null)
 
   // Upload New QR Modal
   const [isQrModalOpen, setIsQrModalOpen] = useState(false)
@@ -222,6 +231,18 @@ export default function CrmPaymentsPage() {
       setQrCodes((prev) => prev.filter((q) => q.id !== qr.id))
     } catch (err: any) {
       alert(`Failed to delete QR code: ${err.message || err}`)
+    }
+  }
+
+  const handleSendCredentialsWhatsApp = async (pay: ApplicationPayment) => {
+    setSendingCredsPayId(pay.id)
+    try {
+      const credentials = await adminResetInternCredentials(pay.application_id, adminRole)
+      setCredsModal({ applicantName: pay.applicant_name, credentials })
+    } catch (err: any) {
+      alert(`Failed to generate intern credentials: ${err?.message || err}`)
+    } finally {
+      setSendingCredsPayId(null)
     }
   }
 
@@ -525,6 +546,23 @@ export default function CrmPaymentsPage() {
                                 </a>
                               )}
 
+                              {pay.applicant_phone && (
+                                <button
+                                  type="button"
+                                  disabled={sendingCredsPayId === pay.id}
+                                  onClick={() => handleSendCredentialsWhatsApp(pay)}
+                                  title="Generate/reset Intern Portal ID & Password to send on WhatsApp"
+                                  className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50"
+                                >
+                                  {sendingCredsPayId === pay.id ? (
+                                    <Loader2 size={12} className="animate-spin" />
+                                  ) : (
+                                    <KeyRound size={12} />
+                                  )}
+                                  <span>ID &amp; Pass</span>
+                                </button>
+                              )}
+
                               {pay.status !== 'success' && (
                                 <button
                                   type="button"
@@ -793,6 +831,12 @@ export default function CrmPaymentsPage() {
           </div>
         </div>
       )}
+
+      <WhatsAppCredentialsModal
+        applicantName={credsModal?.applicantName || ''}
+        credentials={credsModal?.credentials || null}
+        onClose={() => setCredsModal(null)}
+      />
     </div>
   )
 }

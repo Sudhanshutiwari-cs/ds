@@ -281,7 +281,7 @@ export default function InternPortalPage() {
       if (res.success && res.user) {
         const loggedUser: any = res.user
         setCurrentUser(loggedUser)
-        setIsOfflineMode(res.isOffline)
+        setIsOfflineMode(Boolean(res.isOffline))
 
         if (typeof window !== 'undefined') {
           sessionStorage.setItem('ds_portal_user', JSON.stringify(loggedUser))
@@ -640,7 +640,7 @@ export default function InternPortalPage() {
               </div>
               <h2 className="text-xl font-bold text-white">Intern Portal Login</h2>
               <p className="mt-1 text-xs text-[#a0a0b0]">
-                Sign in with the email provided during your internship onboarding.
+                Sign in with the Registered WhatsApp / Mobile Number &amp; password sent to your WhatsApp.
               </p>
 
               {authError && (
@@ -651,13 +651,16 @@ export default function InternPortalPage() {
 
               <form onSubmit={handleAuthSubmit} className="mt-6 space-y-4 text-left">
                 <div>
-                  <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">Email Address</label>
+                  <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">
+                    Registered Mobile / WhatsApp Number (or Email)
+                  </label>
                   <input
-                    type="email"
+                    type="text"
                     required
+                    autoComplete="username"
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="intern@example.com"
+                    placeholder="+91 9876543210 or email@example.com"
                     className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-3.5 py-2.5 text-xs text-white focus:border-[#7727ff] focus:outline-none"
                   />
                 </div>
@@ -690,13 +693,13 @@ export default function InternPortalPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setAuthEmail('aarav.sharma@dssoftwares.com')
+                      setAuthEmail('9876543210')
                       setAuthPassword('InternPass@2026!')
                     }}
                     className="w-full flex items-center justify-between rounded-xl border border-[#2b2735] bg-[#161420] px-3 py-2 text-xs hover:border-[#7727ff] transition-colors"
                   >
                     <div>
-                      <p className="font-bold text-white text-[11px]">Aarav Sharma</p>
+                      <p className="font-bold text-white text-[11px]">Aarav Sharma (9876543210)</p>
                       <p className="text-[10px] text-[#8e8a99]">Frontend Lead Intern</p>
                     </div>
                     <span className="text-[10px] font-mono text-[#a77aff] bg-[#7727ff]/10 px-2 py-0.5 rounded">
@@ -707,13 +710,13 @@ export default function InternPortalPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setAuthEmail('priya.patel@dssoftwares.com')
+                      setAuthEmail('9876543211')
                       setAuthPassword('InternPass@2026!')
                     }}
                     className="w-full flex items-center justify-between rounded-xl border border-[#2b2735] bg-[#161420] px-3 py-2 text-xs hover:border-[#7727ff] transition-colors"
                   >
                     <div>
-                      <p className="font-bold text-white text-[11px]">Priya Patel</p>
+                      <p className="font-bold text-white text-[11px]">Priya Patel (9876543211)</p>
                       <p className="text-[10px] text-[#8e8a99]">UI/UX Craftsman Intern</p>
                     </div>
                     <span className="text-[10px] font-mono text-[#a77aff] bg-[#7727ff]/10 px-2 py-0.5 rounded">
@@ -724,14 +727,14 @@ export default function InternPortalPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setAuthEmail('rohan.verma@dssoftwares.com')
+                      setAuthEmail('9876543212')
                       setAuthPassword('InternPass@2026!')
                     }}
                     className="w-full flex items-center justify-between rounded-xl border border-[#2b2735] bg-[#161420] px-3 py-2 text-xs hover:border-[#7727ff] transition-colors"
                   >
                     <div>
-                      <p className="font-bold text-white text-[11px]">Rohan Verma</p>
-                      <p className="text-[10px] text-[#8e8a99]">Cloud & Backend Intern</p>
+                      <p className="font-bold text-white text-[11px]">Rohan Verma (9876543212)</p>
+                      <p className="text-[10px] text-[#8e8a99]">Cloud &amp; Backend Intern</p>
                     </div>
                     <span className="text-[10px] font-mono text-[#a77aff] bg-[#7727ff]/10 px-2 py-0.5 rounded">
                       InternPass@2026!
@@ -781,7 +784,7 @@ export default function InternPortalPage() {
                       Active Intern
                     </span>
                     <span className="rounded-full border border-[#7727ff]/30 bg-[#7727ff]/20 px-3 py-1 text-xs font-bold text-[#c8b4ff]">
-                      {internProfile.batches?.programs?.title || 'Engineering Internship'}
+                      {internProfile.batches?.programs?.title || internProfile.programs?.title || 'Internship Program'}
                     </span>
                   </div>
 

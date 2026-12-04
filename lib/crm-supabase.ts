@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { normalizePhoneDigits, buildWhatsAppUrl } from './phone'
 import {
   VERIFIED_TEST_CREDENTIALS,
   MOCK_PROGRAMS,
@@ -27,19 +28,7 @@ import {
 
 export const INTERNSHIP_FEE_INR = 100
 
-export function normalizePhoneDigits(phone?: string | null): string {
-  if (!phone) return ''
-  const digits = phone.replace(/\D/g, '')
-  if (digits.length === 10) return `91${digits}`
-  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`
-  return digits
-}
-
-export function buildWhatsAppUrl(phone?: string | null, message?: string): string | null {
-  const digits = normalizePhoneDigits(phone)
-  if (!digits || digits.length < 10) return null
-  return `https://wa.me/${digits}${message ? `?text=${encodeURIComponent(message)}` : ''}`
-}
+export { normalizePhoneDigits, buildWhatsAppUrl }
 
 export {
   VERIFIED_TEST_CREDENTIALS,
@@ -63,12 +52,16 @@ export const crmSupabase = createClient(crmSupabaseUrl, crmSupabaseAnonKey)
  * Robust authentication function that handles both live Supabase Auth
  * and high-fidelity offline verification for verified test accounts.
  */
-export async function authenticateIntern(email: string, pass: string) {
-  const normalizedEmail = email.trim().toLowerCase()
+export async function authenticateIntern(identifier: string, pass: string) {
+  const trimmed = identifier.trim()
+  const normalizedIdentifier = trimmed.toLowerCase()
+  const inputDigits = !trimmed.includes('@') ? normalizePhoneDigits(trimmed) : ''
+
   const match = VERIFIED_TEST_CREDENTIALS.find(
     (c) =>
-      c.email.toLowerCase() === normalizedEmail ||
-      c.aliases.some((a) => a.toLowerCase() === normalizedEmail)
+      c.email.toLowerCase() === normalizedIdentifier ||
+      c.aliases.some((a) => a.toLowerCase() === normalizedIdentifier) ||
+      (inputDigits && 'phone' in c && normalizePhoneDigits((c as any).phone) === inputDigits)
   )
 
   const universalInternPasswords = [
@@ -87,7 +80,7 @@ export async function authenticateIntern(email: string, pass: string) {
     'admin123',
   ]
 
-  // 1. Instant Verification for Verified Test Accounts (no network latency or DNS crashes)
+  // 1. Instant Verification for Verified Demo Accounts (supports both email and mobile)
   if (
     match &&
     (match.password === pass ||
@@ -100,30 +93,57 @@ export async function authenticateIntern(email: string, pass: string) {
       user_metadata: {
         full_name: match.name,
         role: match.role,
+        phone: 'phone' in match ? (match as any).phone : undefined,
       },
     }
     return { success: true, user: mockUser, isOffline: true }
   }
 
-  // 2. Try live Supabase Auth for custom or registered accounts
-  try {
-    const { data, error } = await crmSupabase.auth.signInWithPassword({
-      email: email.trim(),
-      password: pass,
-    })
-    if (!error && data?.user) {
-      return { success: true, user: data.user, isOffline: false }
+  // 2. Authenticate real accounts via server mobile/email resolver + Supabase Auth session
+  if (typeof window !== 'undefined') {
+    try {
+      const resp = await fetch('/api/interns/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: trimmed, password: pass }),
+      })
+      const payload = await resp.json().catch(() => ({}))
+      if (resp.ok && payload?.success && payload?.session?.access_token && payload?.user) {
+        await crmSupabase.auth.setSession({
+          access_token: payload.session.access_token,
+          refresh_token: payload.session.refresh_token,
+        })
+        return { success: true, user: payload.user, isOffline: false }
+      }
+      if (!resp.ok && payload?.error) {
+        return { success: false, error: payload.error }
+      }
+    } catch (err) {
+      console.warn('Server intern login fallback notice:', err)
     }
-    if (error && error.message && !error.message.includes('fetch')) {
-      return { success: false, error: error.message }
+  }
+
+  // 3. Direct Supabase email login fallback
+  if (trimmed.includes('@')) {
+    try {
+      const { data, error } = await crmSupabase.auth.signInWithPassword({
+        email: trimmed,
+        password: pass,
+      })
+      if (!error && data?.user) {
+        return { success: true, user: data.user, isOffline: false }
+      }
+      if (error && error.message && !error.message.includes('fetch')) {
+        return { success: false, error: error.message }
+      }
+    } catch (err: any) {
+      console.warn('Live Supabase Auth connection failed:', err)
     }
-  } catch (err: any) {
-    console.warn('Live Supabase Auth connection failed:', err)
   }
 
   return {
     success: false,
-    error: 'Invalid email or password. Use InternPass@2026! or click a demo account below.',
+    error: 'Invalid registered mobile number / email or password.',
   }
 }
 
@@ -197,6 +217,9 @@ export interface Application {
   payment_qr_id?: string | null
   payment_verified_at?: string | null
   payment_verified_by?: string | null
+  intern_user_id?: string | null
+  portal_login_id?: string | null
+  credentials_provisioned_at?: string | null
   ai_match_score?: number
   ai_summary?: string | null
   ai_matched_skills?: string[]
@@ -242,10 +265,14 @@ export interface Intern {
   id?: string
   batch_id: string | null
   team_id: string | null
+  program_id?: string | null
   full_name: string
   phone: string | null
   status: 'active' | 'completed' | 'terminated' | 'on_leave'
   joined_at: string
+  programs?: {
+    title: string
+  } | null
   batches?: {
     name: string
     programs?: {
@@ -492,6 +519,9 @@ export async function updateApplicationStatus(
  * regardless of whether the admin logged in with @dssoftwares.in or .com/.dev.
  */
 export async function ensureCrmLeadershipAuth(role?: string) {
+  if (role && role !== 'super_admin' && role !== 'manager') {
+    return false
+  }
   const targetRole = role === 'manager' ? 'manager' : 'super_admin'
   try {
     const { data: sessionData } = await crmSupabase.auth.getSession()
@@ -946,6 +976,9 @@ export async function fetchInternPortalData(userId: string) {
       .from('interns')
       .select(`
         *,
+        programs (
+          title
+        ),
         batches (
           id,
           name,
@@ -980,6 +1013,8 @@ export async function fetchInternPortalData(userId: string) {
       .eq('assigned_to', userId)
       .order('due_date', { ascending: true })
 
+    const isDemoIntern = MOCK_INTERNS.some((m) => m.user_id === userId)
+
     // 3. Fetch teammates in the same squad if assigned
     let teammates: Intern[] = []
     if (intern?.team_id) {
@@ -991,7 +1026,7 @@ export async function fetchInternPortalData(userId: string) {
 
       teammates = peers || []
     }
-    if (teammates.length === 0) {
+    if (isDemoIntern && teammates.length === 0) {
       teammates = MOCK_INTERNS.filter((i) => i.user_id !== userId)
     }
 
@@ -1089,6 +1124,40 @@ export async function fetchInternPortalData(userId: string) {
       .eq('intern_id', userId)
 
     const mockFallback = getMockInternPortalData(userId)
+
+    if (!isDemoIntern) {
+      return {
+        intern,
+        tasks: tasks || [],
+        teammates,
+        deadlines: deadlines && deadlines.length > 0 ? deadlines : mockFallback.deadlines,
+        salaryStructure: salaryStructure || null,
+        payslips: (payslips as Payslip[]) || [],
+        standups: (standups as Standup[]) || [],
+        leaves: (leaves as LeaveRequest[]) || [],
+        certificates: (certificates as Certificate[]) || [],
+        gamification:
+          gamification ||
+          ({
+            id: 'starter',
+            intern_id: userId,
+            xp: 0,
+            level: 1,
+            tier: 'Apprentice',
+            streak_days: 1,
+            badges: ['Registered via WhatsApp'],
+            updated_at: new Date().toISOString(),
+          } satisfies InternGamification),
+        codeReviews: (codeReviews as CodeReview[]) || [],
+        milestoneReviews: (milestoneReviews as MilestoneReview[]) || [],
+        mentorshipSessions: (mentorshipSessions as MentorshipSession[]) || [],
+        learningModules:
+          learningModules && learningModules.length > 0
+            ? (learningModules as LearningModule[])
+            : mockFallback.learningModules,
+        learningProgress: (learningProgress as InternLearningProgress[]) || [],
+      }
+    }
 
     return {
       intern,
@@ -2736,3 +2805,66 @@ export async function verifyApplicationPayment(
 
   return updatedPayment as ApplicationPayment | null
 }
+
+/* ==========================================================================
+   FEATURE 13: INSTANT INTERN PORTAL CREDENTIALS & WHATSAPP DELIVERY
+   ========================================================================== */
+
+export interface ProvisionedInternCredentials {
+  alreadyRegistered: boolean
+  userId: string
+  loginId: string
+  portalPassword: string | null
+  whatsappUrl: string | null
+  whatsappMessage: string
+  deliveryMode: 'api_sent' | 'wa_link'
+  apiError?: string | null
+}
+
+export async function provisionInternCredentialsForApplication(input: {
+  applicationId: string
+  fullName: string
+  phone: string
+  email?: string | null
+  programId?: string | null
+  programTitle?: string | null
+  utrNumber: string
+}): Promise<ProvisionedInternCredentials> {
+  const resp = await fetch('/api/interns/provision', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  const payload = await resp.json().catch(() => ({}))
+  if (!resp.ok || !payload?.success) {
+    throw new Error(payload?.error || 'Failed to provision portal credentials.')
+  }
+  return payload as ProvisionedInternCredentials
+}
+
+export async function adminResetInternCredentials(
+  applicationId: string,
+  role?: string
+): Promise<ProvisionedInternCredentials> {
+  await ensureCrmLeadershipAuth(role)
+  const { data: sessionData } = await crmSupabase.auth.getSession()
+  const token = sessionData?.session?.access_token
+  if (!token) {
+    throw new Error('Admin session token is unavailable. Please re-sign in.')
+  }
+
+  const resp = await fetch('/api/interns/reset-credentials', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ applicationId }),
+  })
+  const payload = await resp.json().catch(() => ({}))
+  if (!resp.ok || !payload?.success) {
+    throw new Error(payload?.error || 'Failed to generate intern credentials.')
+  }
+  return payload as ProvisionedInternCredentials
+}
+

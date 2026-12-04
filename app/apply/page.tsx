@@ -9,8 +9,10 @@ import {
   Clock,
   Coins,
   Copy,
+  ExternalLink,
   FileCheck2,
   GraduationCap,
+  KeyRound,
   Loader2,
   MessageCircle,
   Paperclip,
@@ -27,9 +29,11 @@ import {
   INTERNSHIP_FEE_INR,
   PaymentQrCode,
   Program,
+  ProvisionedInternCredentials,
   crmSupabase,
   fetchActivePaymentQrCode,
   fetchPrograms,
+  provisionInternCredentialsForApplication,
   submitApplication,
 } from '@/lib/crm-supabase'
 
@@ -113,6 +117,8 @@ export default function ApplyPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitSuccess, setSubmitSuccess] = useState(false)
   const [submittedUtr, setSubmittedUtr] = useState('')
+  const [provisionedCreds, setProvisionedCreds] = useState<ProvisionedInternCredentials | null>(null)
+  const [copiedCredField, setCopiedCredField] = useState<'id' | 'password' | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   // Fetch active programs & active payment QR code
@@ -208,7 +214,7 @@ export default function ApplyPage() {
         }
       }
 
-      await submitApplication({
+      const createdApplication = await submitApplication({
         programId: effectiveProgramId,
         programTitle: selectedProgram?.title,
         applicantName: formData.applicantName.trim(),
@@ -220,6 +226,29 @@ export default function ApplyPage() {
         qrCodeId: activeQr?.id || null,
         paymentAmount: INTERNSHIP_FEE_INR,
       })
+
+      try {
+        const creds = await provisionInternCredentialsForApplication({
+          applicationId: createdApplication.id,
+          fullName: formData.applicantName.trim(),
+          phone: formData.phone.trim(),
+          email: formData.email.trim() || null,
+          programId: effectiveProgramId,
+          programTitle: selectedProgram?.title || createdApplication.programs?.title || null,
+          utrNumber: cleanedUtr,
+        })
+        setProvisionedCreds(creds)
+        if (creds.deliveryMode === 'wa_link' && creds.whatsappUrl && typeof window !== 'undefined') {
+          try {
+            window.open(creds.whatsappUrl, '_blank', 'noopener,noreferrer')
+          } catch {
+            // Popup blockers fall back gracefully to the prominent WhatsApp CTA button on screen
+          }
+        }
+      } catch (credErr) {
+        console.warn('Credential provisioning notice:', credErr)
+        setProvisionedCreds(null)
+      }
 
       setSubmittedUtr(cleanedUtr)
       setSubmitSuccess(true)
@@ -361,12 +390,97 @@ export default function ApplyPage() {
                 </p>
               </div>
 
+              {provisionedCreds && (
+                <div className="mx-auto mt-5 max-w-md rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-left text-xs space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-emerald-300">
+                      <KeyRound size={14} /> Instant Intern Portal Credentials
+                    </span>
+                    <span className="rounded-full border border-emerald-500/40 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                      {provisionedCreds.deliveryMode === 'api_sent'
+                        ? 'Auto-Sent to WhatsApp'
+                        : 'WhatsApp Ready'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 rounded-xl border border-emerald-500/25 bg-[#0e1513] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#c2becb]">Login ID (Mobile):</span>
+                      <div className="flex items-center gap-1.5">
+                        <code className="font-mono font-bold text-emerald-300">
+                          {provisionedCreds.loginId}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(provisionedCreds.loginId)
+                            setCopiedCredField('id')
+                            setTimeout(() => setCopiedCredField(null), 2000)
+                          }}
+                          className="rounded p-1 text-[#aaa6b5] hover:bg-white/10 hover:text-white"
+                          title="Copy Login ID"
+                        >
+                          {copiedCredField === 'id' ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {provisionedCreds.portalPassword ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#c2becb]">Portal Password:</span>
+                        <div className="flex items-center gap-1.5">
+                          <code className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono font-black text-white">
+                            {provisionedCreds.portalPassword}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(provisionedCreds.portalPassword || '')
+                              setCopiedCredField('password')
+                              setTimeout(() => setCopiedCredField(null), 2000)
+                            }}
+                            className="rounded p-1 text-[#aaa6b5] hover:bg-white/10 hover:text-white"
+                            title="Copy Password"
+                          >
+                            {copiedCredField === 'password' ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-emerald-200/90">
+                        Your mobile number is already registered on the Intern Portal. Sign in with your existing password or ask Admin to reset on WhatsApp.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {provisionedCreds.whatsappUrl && (
+                      <a
+                        href={provisionedCreds.whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 transition-colors"
+                      >
+                        <MessageCircle size={14} /> Send ID &amp; Password on WhatsApp
+                      </a>
+                    )}
+                    <a
+                      href="/portal"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#7727ff]/45 bg-[#7727ff]/20 px-3.5 py-2.5 text-xs font-bold text-[#d0b8ff] hover:bg-[#7727ff]/30 transition-colors"
+                    >
+                      <ExternalLink size={13} /> Open Intern Portal
+                    </a>
+                  </div>
+                </div>
+              )}
+
               <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={() => {
                     setSubmitSuccess(false)
                     setSubmittedUtr('')
+                    setProvisionedCreds(null)
                     setFormData({
                       applicantName: '',
                       email: '',

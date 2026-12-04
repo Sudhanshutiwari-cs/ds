@@ -82,20 +82,120 @@ export const VERIFIED_TEST_CREDENTIALS = [
 
 export const MOCK_PROGRAMS: Program[] = [
   {
-    id: 'p0000000-0000-0000-0000-000000000001',
-    title: 'Full-Stack Web & Next.js Architecture',
-    department: 'Engineering',
-    description: 'Modern frontend, SSR/RSC architectures, Tailwind CSS and Supabase integrations.',
+    id: '10000000-0000-4000-8000-000000000001',
+    title: 'Digital Marketing',
+    department: 'Marketing & Growth',
+    description:
+      'Open to: All courses • Master SEO, performance ads, Google Analytics, funnel optimization, and growth campaigns.',
     is_active: true,
-    created_at: '2026-09-01T00:00:00Z',
+    created_at: '2026-12-01T00:00:00Z',
   },
   {
-    id: 'p0000000-0000-0000-0000-000000000002',
-    title: 'Cloud Infrastructure & Microservices',
-    department: 'Cloud Platform',
-    description: 'PostgreSQL optimization, Docker, container orchestration, and multi-agent AI systems.',
+    id: '10000000-0000-4000-8000-000000000002',
+    title: 'Business Development',
+    department: 'Business & Sales',
+    description:
+      'Open to: All courses • Learn B2B lead generation, client pitching, CRM pipelines, strategic partnerships, and revenue growth.',
     is_active: true,
-    created_at: '2026-09-01T00:00:00Z',
+    created_at: '2026-12-01T00:01:00Z',
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000003',
+    title: 'Social Media Management',
+    department: 'Marketing & Growth',
+    description:
+      'Open to: All courses • Plan content calendars, grow brand communities, analyze engagement metrics, and run creator campaigns.',
+    is_active: true,
+    created_at: '2026-12-01T00:02:00Z',
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000004',
+    title: 'Content Writing',
+    department: 'Content & Editorial',
+    description:
+      'Open to: All courses • Craft high-converting blogs, technical copy, brand storytelling, SEO articles, and product documentation.',
+    is_active: true,
+    created_at: '2026-12-01T00:03:00Z',
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000005',
+    title: 'Graphic Designing',
+    department: 'Design & Creative',
+    description:
+      'Open to: All courses (basic training) • Hands-on basics in visual hierarchy, brand identity, social creatives, typography, and layout tools.',
+    is_active: true,
+    created_at: '2026-12-01T00:04:00Z',
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000006',
+    title: 'UI/UX Design',
+    department: 'Design & Creative',
+    description:
+      'Open to: All courses (basic training) • Learn wireframing, Figma prototyping, user flows, usability testing, and design systems.',
+    is_active: true,
+    created_at: '2026-12-01T00:05:00Z',
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000007',
+    title: 'Data Analytics',
+    department: 'Data & Analytics',
+    description:
+      'Open to: All courses (basic training) • Build foundations in Excel, SQL queries, data cleaning, KPI dashboards, and business reporting.',
+    is_active: true,
+    created_at: '2026-12-01T00:06:00Z',
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000008',
+    title: 'Project Management',
+    department: 'Operations & Delivery',
+    description:
+      'Open to: All courses • Coordinate Agile sprints, manage timelines, track deliverables, and align cross-functional engineering teams.',
+    is_active: true,
+    created_at: '2026-12-01T00:07:00Z',
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000009',
+    title: 'Entrepreneurship & Startup Management',
+    department: 'Strategy & Ventures',
+    description:
+      'Open to: All courses • Explore zero-to-one product validation, business models, pitch decks, unit economics, and startup execution.',
+    is_active: true,
+    created_at: '2026-12-01T00:08:00Z',
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000010',
+    title: 'Market Research & Analysis',
+    department: 'Strategy & Research',
+    description:
+      'Open to: All courses • Conduct competitor benchmarking, customer interviews, market sizing, and actionable industry insights.',
+    is_active: true,
+    created_at: '2026-12-01T00:09:00Z',
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000011',
+    title: 'AI Tools & Automation',
+    department: 'AI & Automation',
+    description:
+      'Open to: All courses • Automate workflows using modern AI assistants, prompt engineering, no-code integrations, and agentic tools.',
+    is_active: true,
+    created_at: '2026-12-01T00:10:00Z',
+  },
+  {
+    id: '10000000-0000-4000-8000-000000000012',
+    title: 'Human Resource Management',
+    department: 'People & HR',
+    description:
+      'Open to: All courses • Manage talent sourcing, candidate screening, onboarding workflows, intern engagement, and HR operations.',
+    is_active: true,
+    created_at: '2026-12-01T00:11:00Z',
+  },
+  {
+    id: '92e0c7ad-a43b-4545-a4d7-beb545fd539c',
+    title: 'Full-Stack Software Engineering Internship',
+    department: 'Engineering',
+    description: 'Hands-on 3-month internship building modern Next.js, TypeScript, and cloud applications.',
+    is_active: true,
+    created_at: '2026-11-08T15:02:03Z',
   },
 ]
 

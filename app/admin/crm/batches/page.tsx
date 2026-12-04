@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import {
   crmSupabase,
+  fetchPrograms,
   fetchBatches,
   createBatch,
   fetchTeams,
@@ -78,20 +79,20 @@ export default function BatchesTeamsPage() {
   const loadData = async () => {
     setLoading(true)
     try {
-      const [batchData, teamData, internData, programRes] = await Promise.all([
+      const [batchData, teamData, internData, programData] = await Promise.all([
         fetchBatches(),
         fetchTeams(),
         fetchInterns(),
-        crmSupabase.from('programs').select('*').eq('is_active', true),
+        fetchPrograms(),
       ])
 
       setBatches(batchData)
       setTeams(teamData)
       setInterns(internData)
-      setPrograms(programRes.data || [])
+      setPrograms(programData || [])
 
-      if (programRes.data && programRes.data.length > 0 && !batchForm.programId) {
-        setBatchForm((prev) => ({ ...prev, programId: programRes.data[0].id }))
+      if (programData && programData.length > 0 && !batchForm.programId) {
+        setBatchForm((prev) => ({ ...prev, programId: programData[0].id }))
       }
       if (batchData && batchData.length > 0 && !teamForm.batchId) {
         setTeamForm((prev) => ({ ...prev, batchId: batchData[0].id }))

@@ -1,25 +1,51 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useId, useState } from 'react'
 import {
   ArrowLeft,
-  Briefcase,
+  Check,
   CheckCircle2,
-  FileText,
   GraduationCap,
   Loader2,
   Paperclip,
-  Rocket,
+  Search,
   Send,
-  Sparkles,
   UploadCloud,
   X,
 } from 'lucide-react'
-import { crmSupabase, submitApplication, Program } from '@/lib/crm-supabase'
+import { crmSupabase, fetchPrograms, submitApplication, Program } from '@/lib/crm-supabase'
+
+function parseProgramDetails(description: string | null) {
+  if (!description) {
+    return { eligibility: 'All courses', summary: '' }
+  }
+  const match = description.match(/^Open to:\s*([^•]+?)\s*•\s*(.+)$/i)
+  if (match) {
+    return {
+      eligibility: match[1].trim(),
+      summary: match[2].trim(),
+    }
+  }
+  return {
+    eligibility: 'Engineering & Tech',
+    summary: description,
+  }
+}
 
 export default function ApplyPage() {
   const [programs, setPrograms] = useState<Program[]>([])
   const [loadingPrograms, setLoadingPrograms] = useState(true)
+  const [programSearch, setProgramSearch] = useState('')
+  const [eligibilityFilter, setEligibilityFilter] = useState<'all' | 'all_courses' | 'basic_training'>('all')
+
+  const formHeadingId = useId()
+  const nameId = useId()
+  const emailId = useId()
+  const phoneId = useId()
+  const resumeId = useId()
+  const resumeHelpId = useId()
+  const coverLetterId = useId()
+  const searchId = useId()
 
   // Form State
   const [formData, setFormData] = useState({
@@ -34,21 +60,14 @@ export default function ApplyPage() {
   const [submitSuccess, setSubmitSuccess] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  // Fetch active programs from Supabase
+  // Fetch active programs from Supabase (with resilient fallback)
   useEffect(() => {
     async function loadPrograms() {
       try {
-        const { data, error } = await crmSupabase
-          .from('programs')
-          .select('*')
-          .eq('is_active', true)
-          .order('created_at', { ascending: false })
-
-        if (error) {
-          console.warn('Error loading programs:', error.message)
-        } else if (data && data.length > 0) {
+        const data = await fetchPrograms()
+        if (data && data.length > 0) {
           setPrograms(data)
-          setFormData((prev) => ({ ...prev, programId: data[0].id }))
+          setFormData((prev) => ({ ...prev, programId: prev.programId || data[0].id }))
         }
       } catch (err) {
         console.error('Failed to fetch programs:', err)
@@ -58,6 +77,25 @@ export default function ApplyPage() {
     }
     loadPrograms()
   }, [])
+
+  const filteredPrograms = programs.filter((prog) => {
+    const { eligibility, summary } = parseProgramDetails(prog.description)
+    const matchesQuery =
+      !programSearch.trim() ||
+      `${prog.title} ${prog.department || ''} ${summary} ${eligibility}`
+        .toLowerCase()
+        .includes(programSearch.trim().toLowerCase())
+
+    const isBasicTraining = eligibility.toLowerCase().includes('basic training')
+    const matchesEligibility =
+      eligibilityFilter === 'all' ||
+      (eligibilityFilter === 'basic_training' && isBasicTraining) ||
+      (eligibilityFilter === 'all_courses' && eligibility.toLowerCase().includes('all courses'))
+
+    return matchesQuery && matchesEligibility
+  })
+
+  const selectedProgram = programs.find((p) => p.id === formData.programId)
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -77,44 +115,28 @@ export default function ApplyPage() {
     setErrorMessage(null)
 
     try {
-      if (!formData.applicantName || !formData.email) {
+      if (!formData.applicantName.trim() || !formData.email.trim()) {
         throw new Error('Please fill in your name and email address.')
       }
 
-      // If no program exists in DB, ensure we either pick one or create a default fallback
       let effectiveProgramId = formData.programId
       if (!effectiveProgramId) {
-        // Try to fetch or create a default program
         const { data: existing } = await crmSupabase.from('programs').select('id').limit(1).maybeSingle()
         if (existing?.id) {
           effectiveProgramId = existing.id
+        } else if (programs[0]?.id) {
+          effectiveProgramId = programs[0].id
         } else {
-          const { data: newProg, error: progErr } = await crmSupabase
-            .from('programs')
-            .insert([
-              {
-                title: 'Full-Stack Software Engineering Internship',
-                department: 'Engineering',
-                is_active: true,
-              },
-            ])
-            .select()
-            .single()
-
-          if (!progErr && newProg) {
-            effectiveProgramId = newProg.id
-          } else {
-            throw new Error('Please select an internship program to apply for.')
-          }
+          throw new Error('Please select an internship program to apply for.')
         }
       }
 
       await submitApplication({
         programId: effectiveProgramId,
-        applicantName: formData.applicantName,
-        email: formData.email,
-        phone: formData.phone,
-        coverLetter: formData.coverLetter,
+        applicantName: formData.applicantName.trim(),
+        email: formData.email.trim(),
+        phone: formData.phone.trim(),
+        coverLetter: formData.coverLetter.trim(),
         resumeFile: resumeFile || undefined,
       })
 
@@ -143,7 +165,7 @@ export default function ApplyPage() {
       </header>
 
       {/* Main Container */}
-      <div className="relative mx-auto max-w-3xl px-4 pb-24 pt-6 sm:px-6 sm:pt-10">
+      <div className="relative mx-auto max-w-4xl px-4 pb-24 pt-6 sm:px-6 sm:pt-10">
         {/* Ambient Glow */}
         <div
           aria-hidden="true"
@@ -156,36 +178,39 @@ export default function ApplyPage() {
             <GraduationCap size={14} className="text-[#a77aff]" /> Internship Program 2026
           </div>
 
-          <h1 className="mt-5 text-balance text-3xl font-black tracking-tight sm:text-4xl lg:text-5xl">
-            Build real software.{' '}
+          <h1 id={formHeadingId} className="mt-5 text-balance text-3xl font-black tracking-tight sm:text-4xl lg:text-5xl">
+            Build real skills.{' '}
             <span className="bg-gradient-to-r from-[#a77aff] via-[#f7f5ff] to-[#7727ff] bg-clip-text text-transparent">
-              Accelerate your craft.
+              Accelerate your career.
             </span>
           </h1>
 
-          <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-[#c2becb] sm:text-base">
-            Work directly with senior engineers on client-facing applications, generative AI workflows, and cloud
-            infrastructure.
+          <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-[#c2becb] sm:text-base">
+            Open to students from all academic courses—choose from marketing, business, design, analytics, AI automation,
+            HR, and engineering tracks with guided mentorship.
           </p>
         </div>
 
         {/* Application Box */}
         <div className="relative mt-10 rounded-3xl border border-[#3f3b49] bg-[#111013]/90 p-6 shadow-2xl backdrop-blur-xl sm:p-10">
           {submitSuccess ? (
-            <div className="py-12 text-center">
+            <div className="py-12 text-center" role="status" aria-live="polite">
               <div className="mx-auto flex size-16 items-center justify-center rounded-2xl border border-[#22c55e]/30 bg-[#22c55e]/15 text-[#22c55e] shadow-[0_0_30px_#22c55e33]">
                 <CheckCircle2 size={32} />
               </div>
 
               <h2 className="mt-6 text-2xl font-black text-white sm:text-3xl">Application Received!</h2>
               <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-[#aaa6b5]">
-                Thank you for applying, <strong className="text-white">{formData.applicantName}</strong>. Our engineering
-                mentors review applications on a rolling basis. If your profile matches, we will reach out to{' '}
-                <span className="text-[#a77aff]">{formData.email}</span> within 3-5 business days.
+                Thank you for applying for{' '}
+                <strong className="text-white">{selectedProgram?.title || 'our internship program'}</strong>,{' '}
+                <strong className="text-white">{formData.applicantName}</strong>. Our mentors review applications on a
+                rolling basis and will reach out to <span className="text-[#a77aff]">{formData.email}</span> within 3–5
+                business days.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
                 <button
+                  type="button"
                   onClick={() => {
                     setSubmitSuccess(false)
                     setFormData({
@@ -210,110 +235,237 @@ export default function ApplyPage() {
               </div>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-6">
+            <form onSubmit={handleSubmit} method="POST" aria-labelledby={formHeadingId} className="space-y-6">
               {errorMessage && (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs font-medium text-rose-300">
+                <div
+                  role="alert"
+                  aria-live="assertive"
+                  className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs font-medium text-rose-300"
+                >
                   {errorMessage}
                 </div>
               )}
 
               {/* Program Selector */}
-              <div>
-                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                  Select Program *
-                </label>
+              <fieldset className="space-y-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <legend className="text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                    Select Internship Program <span aria-hidden="true">*</span>{' '}
+                    <span className="ml-1 text-[#a77aff]">({programs.length} Tracks)</span>
+                  </legend>
+
+                  {/* Search & Eligibility Filter */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <search className="relative">
+                      <label htmlFor={searchId} className="sr-only">
+                        Search internship programs
+                      </label>
+                      <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8e8a99]" />
+                      <input
+                        id={searchId}
+                        type="search"
+                        value={programSearch}
+                        onChange={(e) => setProgramSearch(e.target.value)}
+                        placeholder="Search tracks..."
+                        autoCorrect="off"
+                        spellCheck={false}
+                        className="w-44 rounded-lg border border-[#2b2735] bg-[#18161f] py-1.5 pl-8 pr-2.5 text-xs text-white placeholder-[#6e6a7c] focus:border-[#7727ff] focus:outline-none sm:w-48"
+                      />
+                    </search>
+
+                    <div className="flex items-center gap-1 rounded-lg border border-[#2b2735] bg-[#16141c] p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setEligibilityFilter('all')}
+                        className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                          eligibilityFilter === 'all' ? 'bg-[#6417ed] text-white' : 'text-[#aaa6b5] hover:text-white'
+                        }`}
+                      >
+                        All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEligibilityFilter('all_courses')}
+                        className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                          eligibilityFilter === 'all_courses'
+                            ? 'bg-[#6417ed] text-white'
+                            : 'text-[#aaa6b5] hover:text-white'
+                        }`}
+                      >
+                        All Courses
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEligibilityFilter('basic_training')}
+                        className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                          eligibilityFilter === 'basic_training'
+                            ? 'bg-[#6417ed] text-white'
+                            : 'text-[#aaa6b5] hover:text-white'
+                        }`}
+                      >
+                        Basic Training
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
                 {loadingPrograms ? (
-                  <div className="flex h-12 items-center gap-2 rounded-xl border border-[#2b2735] bg-[#18161f] px-4 text-xs text-[#8e8a99]">
+                  <div className="flex h-16 items-center gap-2 rounded-xl border border-[#2b2735] bg-[#18161f] px-4 text-xs text-[#8e8a99]">
                     <Loader2 size={16} className="animate-spin text-[#7727ff]" /> Loading available programs...
                   </div>
-                ) : programs.length > 0 ? (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {programs.map((prog) => {
+                ) : filteredPrograms.length > 0 ? (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {filteredPrograms.map((prog) => {
                       const isSelected = formData.programId === prog.id
+                      const { eligibility, summary } = parseProgramDetails(prog.description)
+                      const hasBasicTraining = eligibility.toLowerCase().includes('basic training')
+
                       return (
-                        <button
+                        <label
                           key={prog.id}
-                          type="button"
-                          onClick={() => setFormData({ ...formData, programId: prog.id })}
-                          className={`flex flex-col items-start rounded-2xl border p-4 text-left transition-all ${
+                          className={`group relative flex cursor-pointer flex-col justify-between rounded-2xl border-2 p-4 text-left transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#9a5cff] ${
                             isSelected
-                              ? 'border-[#7727ff] bg-[#6417ed]/20 shadow-[0_0_15px_#7727ff44]'
-                              : 'border-[#2b2735] bg-[#16141c] hover:border-[#433e50]'
+                              ? 'border-[#7727ff] bg-[#6417ed]/20 shadow-[0_0_20px_#7727ff33]'
+                              : 'border-[#2b2735] bg-[#16141c] hover:border-[#4b445e]'
                           }`}
                         >
-                          <div className="flex w-full items-center justify-between">
-                            <span className="text-xs font-bold text-[#a77aff]">{prog.department || 'Engineering'}</span>
-                            {isSelected && <span className="size-2 rounded-full bg-[#7727ff]" />}
+                          <input
+                            type="radio"
+                            name="programId"
+                            value={prog.id}
+                            checked={isSelected}
+                            onChange={() => setFormData({ ...formData, programId: prog.id })}
+                            className="sr-only"
+                          />
+
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-[11px] font-bold uppercase tracking-wide text-[#a77aff]">
+                                {prog.department || 'Internship'}
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className={`flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                                  isSelected
+                                    ? 'border-[#7727ff] bg-[#7727ff] text-white'
+                                    : 'border-[#3f3b49] bg-[#111013] text-transparent'
+                                }`}
+                              >
+                                <Check size={12} strokeWidth={3} />
+                              </span>
+                            </div>
+
+                            <h3 className="mt-1.5 text-sm font-bold leading-snug text-white">{prog.title}</h3>
+
+                            {summary && (
+                              <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[#aaa6b5]">{summary}</p>
+                            )}
                           </div>
-                          <h3 className="mt-1 text-sm font-bold text-white">{prog.title}</h3>
-                          {prog.description && (
-                            <p className="mt-1 line-clamp-2 text-xs text-[#aaa6b5]">{prog.description}</p>
-                          )}
-                        </button>
+
+                          <div className="mt-3 pt-2 border-t border-[#252230]/80 flex items-center justify-between gap-2">
+                            <span
+                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                                hasBasicTraining
+                                  ? 'border border-amber-500/30 bg-amber-500/10 text-amber-300'
+                                  : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                              }`}
+                            >
+                              {eligibility}
+                            </span>
+                          </div>
+                        </label>
                       )
                     })}
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-[#7727ff]/40 bg-[#6417ed]/15 p-4 text-xs text-[#d0b8ff]">
-                    <strong className="block text-sm font-bold text-white">Full-Stack Software Engineering</strong>
-                    Default program selected. You can apply directly.
+                  <div className="rounded-xl border border-[#2b2735] bg-[#16141c] p-5 text-center text-xs text-[#aaa6b5]">
+                    No internship programs match &ldquo;{programSearch}&rdquo;.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProgramSearch('')
+                        setEligibilityFilter('all')
+                      }}
+                      className="font-bold text-[#a77aff] underline hover:text-white"
+                    >
+                      Show all {programs.length} tracks
+                    </button>
                   </div>
                 )}
-              </div>
+              </fieldset>
 
               {/* Personal Details */}
               <div className="grid gap-5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                    Full Name *
+                  <label htmlFor={nameId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                    Full Name <span aria-hidden="true">*</span>
                   </label>
                   <input
+                    id={nameId}
+                    name="applicantName"
                     type="text"
                     required
+                    autoComplete="name"
+                    enterKeyHint="next"
                     value={formData.applicantName}
                     onChange={(e) => setFormData({ ...formData, applicantName: e.target.value })}
                     placeholder="e.g. Rahul Sharma"
-                    className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
+                    className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                    Email Address *
+                  <label htmlFor={emailId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                    Email Address <span aria-hidden="true">*</span>
                   </label>
                   <input
+                    id={emailId}
+                    name="email"
                     type="email"
                     required
+                    autoComplete="email"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="next"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     placeholder="you@example.com"
-                    className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
+                    className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                <label htmlFor={phoneId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
                   Phone Number
                 </label>
                 <input
+                  id={phoneId}
+                  name="phone"
                   type="tel"
+                  autoComplete="tel"
+                  inputMode="tel"
+                  enterKeyHint="next"
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                   placeholder="+91 98765 43210"
-                  className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
+                  className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
                 />
               </div>
 
               {/* Resume Upload */}
               <div>
-                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                <label htmlFor={resumeId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
                   Resume / CV (PDF, DOCX)
                 </label>
-                <div className="relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#3a3545] bg-[#16141c] p-6 transition-all hover:border-[#7727ff88]">
+                <div className="relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#3a3545] bg-[#16141c] p-6 transition-all hover:border-[#7727ff88] focus-within:border-[#7727ff]">
                   <input
+                    id={resumeId}
+                    name="resume"
                     type="file"
                     accept=".pdf,.doc,.docx"
+                    aria-describedby={resumeHelpId}
                     onChange={handleFileChange}
                     className="absolute inset-0 cursor-pointer opacity-0"
                   />
@@ -321,14 +473,17 @@ export default function ApplyPage() {
                   <p className="mt-2 text-xs font-bold text-white">
                     {resumeFile ? resumeFile.name : 'Click or drag your resume to upload'}
                   </p>
-                  <p className="mt-1 text-[11px] text-[#8e8a99]">PDF or DOCX up to 10MB</p>
+                  <p id={resumeHelpId} className="mt-1 text-[11px] text-[#8e8a99]">
+                    PDF or DOCX up to 10MB (optional for beginner tracks)
+                  </p>
 
                   {resumeFile && (
-                    <div className="mt-3 flex items-center gap-2 rounded-lg bg-[#252230] px-3 py-1.5 text-xs text-[#d0ccda]">
+                    <div className="relative z-10 mt-3 flex items-center gap-2 rounded-lg bg-[#252230] px-3 py-1.5 text-xs text-[#d0ccda]">
                       <Paperclip size={13} className="text-[#a77aff]" />
                       <span className="truncate max-w-[200px]">{resumeFile.name}</span>
                       <button
                         type="button"
+                        aria-label="Remove uploaded resume"
                         onClick={(e) => {
                           e.stopPropagation()
                           setResumeFile(null)
@@ -344,15 +499,17 @@ export default function ApplyPage() {
 
               {/* Cover Letter / Notes */}
               <div>
-                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                <label htmlFor={coverLetterId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
                   Brief Intro & Why DS Softwares?
                 </label>
                 <textarea
+                  id={coverLetterId}
+                  name="coverLetter"
                   rows={4}
                   value={formData.coverLetter}
                   onChange={(e) => setFormData({ ...formData, coverLetter: e.target.value })}
-                  placeholder="Tell us about the tech stacks you enjoy, projects you've built, or what you want to learn..."
-                  className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
+                  placeholder="Tell us about your course, interests, tools you've explored, or what you want to learn..."
+                  className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
                 />
               </div>
 
@@ -360,7 +517,7 @@ export default function ApplyPage() {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="group inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#6417ed] py-3.5 text-sm font-bold text-white shadow-[0_0_25px_#7727ff55] transition-all hover:bg-[#7727ff] disabled:opacity-50"
+                className="group inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#6417ed] py-3.5 text-sm font-bold text-white shadow-[0_0_25px_#7727ff55] transition-all hover:bg-[#7727ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9a5cff] disabled:opacity-50"
               >
                 {isSubmitting ? (
                   <>

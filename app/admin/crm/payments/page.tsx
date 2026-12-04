@@ -10,6 +10,8 @@ import {
   Copy,
   CreditCard,
   Loader2,
+  MessageCircle,
+  Phone,
   Plus,
   QrCode,
   RefreshCw,
@@ -24,6 +26,7 @@ import {
   INTERNSHIP_FEE_INR,
   PaymentQrCode,
   ApplicationPayment,
+  buildWhatsAppUrl,
   fetchPaymentQrCodes,
   uploadAndCreateQrCode,
   activatePaymentQrCode,
@@ -222,6 +225,18 @@ export default function CrmPaymentsPage() {
     }
   }
 
+  const getPaymentWhatsAppMessage = (pay: ApplicationPayment) => {
+    const amount = Number(pay.amount_inr || INTERNSHIP_FEE_INR)
+    const track = pay.program_title || 'DS Softwares Internship'
+    if (pay.status === 'success') {
+      return `Hi ${pay.applicant_name}, your ₹${amount} internship registration payment (UTR: ${pay.utr_number}) for ${track} is VERIFIED (Success). All internship updates, offer letter, and LOR/LOC certificate details will be sent to this registered WhatsApp number only.`
+    }
+    if (pay.status === 'rejected') {
+      return `Hi ${pay.applicant_name}, we could not verify your ₹${amount} payment (UTR: ${pay.utr_number}) for ${track}. Please reply on this WhatsApp number with your UPI payment screenshot so our team can assist.`
+    }
+    return `Hi ${pay.applicant_name}, we have received your ₹${amount} registration fee details (UTR: ${pay.utr_number}) for ${track}. Payment verification is in progress and confirmation will be sent to this WhatsApp number only.`
+  }
+
   const filteredPayments = payments.filter((p) => {
     const matchesStatus = statusFilter === 'all' || p.status === statusFilter
     const q = searchTerm.trim().toLowerCase()
@@ -229,7 +244,8 @@ export default function CrmPaymentsPage() {
       !q ||
       p.utr_number.toLowerCase().includes(q) ||
       p.applicant_name.toLowerCase().includes(q) ||
-      p.applicant_email.toLowerCase().includes(q) ||
+      (p.applicant_phone || '').toLowerCase().includes(q) ||
+      (p.applicant_email || '').toLowerCase().includes(q) ||
       (p.program_title && p.program_title.toLowerCase().includes(q))
     return matchesStatus && matchesSearch
   })
@@ -255,6 +271,10 @@ export default function CrmPaymentsPage() {
           </div>
           <p className="mt-1 text-sm text-[#a0a0b0]">
             Manage active UPI QR codes shown on <code>/apply</code> and verify ₹{INTERNSHIP_FEE_INR} INR transaction UTRs.
+          </p>
+          <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+            <MessageCircle size={12} />
+            All payment verification updates are sent to the candidate&apos;s registered WhatsApp / mobile number only.
           </p>
         </div>
 
@@ -348,7 +368,7 @@ export default function CrmPaymentsPage() {
           <div className="flex flex-col gap-3 rounded-2xl border border-[#2a2a35] bg-[#131318] p-4 sm:flex-row sm:items-center sm:justify-between">
             <search className="relative flex-1 sm:max-w-md">
               <label htmlFor={searchInputId} className="sr-only">
-                Search by UTR number, candidate name, or email
+                Search by UTR number, WhatsApp/mobile, or candidate name
               </label>
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#a0a0b0]" />
               <input
@@ -356,7 +376,7 @@ export default function CrmPaymentsPage() {
                 type="search"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search by UTR number, candidate name, email, or track..."
+                placeholder="Search by UTR, WhatsApp / mobile, candidate, or track..."
                 autoCorrect="off"
                 spellCheck={false}
                 className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] py-2 pl-9 pr-3 text-xs text-white placeholder-[#606070] focus:border-[#7727ff] focus:outline-none"
@@ -413,12 +433,28 @@ export default function CrmPaymentsPage() {
                       const badge = paymentStatusBadges[pay.status] || paymentStatusBadges.verifying
                       const isProcessing = verifyingId === pay.id
 
+                      const waUrl = pay.applicant_phone
+                        ? buildWhatsAppUrl(pay.applicant_phone, getPaymentWhatsAppMessage(pay))
+                        : null
+
                       return (
                         <tr key={pay.id} className="hover:bg-[#1a1a24]/50 transition-colors">
                           <td className="px-5 py-4">
                             <p className="font-bold text-white">{pay.applicant_name}</p>
-                            <p className="text-[11px] text-[#a0a0b0]">{pay.applicant_email}</p>
-                            <span className="mt-1 inline-block text-[11px] font-medium text-[#a77aff]">
+                            {pay.applicant_phone ? (
+                              <p className="mt-1 inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
+                                <Phone size={11} className="shrink-0" />
+                                {pay.applicant_phone}
+                              </p>
+                            ) : (
+                              <p className="mt-1 text-[11px] text-amber-300">No mobile recorded</p>
+                            )}
+                            {pay.applicant_email && (
+                              <p className="mt-0.5 text-[10px] text-[#808095]">
+                                Email: {pay.applicant_email}
+                              </p>
+                            )}
+                            <span className="mt-1 block text-[11px] font-medium text-[#a77aff]">
                               {pay.program_title || 'Internship Program'}
                             </span>
                           </td>
@@ -475,7 +511,20 @@ export default function CrmPaymentsPage() {
                           </td>
 
                           <td className="px-5 py-4 text-right">
-                            <div className="flex items-center justify-end gap-2">
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              {waUrl && (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Send payment update on registered WhatsApp"
+                                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                                >
+                                  <MessageCircle size={12} />
+                                  <span>WhatsApp Update</span>
+                                </a>
+                              )}
+
                               {pay.status !== 'success' && (
                                 <button
                                   type="button"

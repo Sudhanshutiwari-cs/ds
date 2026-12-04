@@ -12,7 +12,9 @@ import {
   FileCheck2,
   GraduationCap,
   Loader2,
+  MessageCircle,
   Paperclip,
+  Phone,
   QrCode,
   Search,
   Send,
@@ -90,6 +92,7 @@ export default function ApplyPage() {
   const nameId = useId()
   const emailId = useId()
   const phoneId = useId()
+  const phoneHelpId = useId()
   const resumeId = useId()
   const resumeHelpId = useId()
   const coverLetterId = useId()
@@ -179,8 +182,13 @@ export default function ApplyPage() {
     setErrorMessage(null)
 
     try {
-      if (!formData.applicantName.trim() || !formData.email.trim()) {
-        throw new Error('Please fill in your name and email address.')
+      if (!formData.applicantName.trim()) {
+        throw new Error('Please fill in your full name.')
+      }
+
+      const phoneDigits = formData.phone.replace(/\D/g, '')
+      if (!phoneDigits || phoneDigits.length < 10) {
+        throw new Error('Please enter a valid 10-digit registered WhatsApp / Mobile number (primary contact for all updates).')
       }
 
       const cleanedUtr = formData.utrNumber.trim().toUpperCase()
@@ -204,8 +212,8 @@ export default function ApplyPage() {
         programId: effectiveProgramId,
         programTitle: selectedProgram?.title,
         applicantName: formData.applicantName.trim(),
-        email: formData.email.trim(),
         phone: formData.phone.trim(),
+        email: formData.email.trim() || undefined,
         coverLetter: formData.coverLetter.trim(),
         resumeFile: resumeFile || undefined,
         utrNumber: cleanedUtr,
@@ -330,6 +338,10 @@ export default function ApplyPage() {
 
               <div className="mx-auto mt-6 max-w-md rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-left text-xs space-y-2">
                 <div className="flex items-center justify-between">
+                  <span className="text-[#c2becb]">Registered WhatsApp / Mobile:</span>
+                  <strong className="text-emerald-300 font-bold">{formData.phone}</strong>
+                </div>
+                <div className="flex items-center justify-between">
                   <span className="text-[#c2becb]">Amount Paid:</span>
                   <strong className="text-white font-bold">₹{INTERNSHIP_FEE_INR} INR</strong>
                 </div>
@@ -343,9 +355,9 @@ export default function ApplyPage() {
                     <Clock size={11} className="animate-pulse" /> Verifying
                   </span>
                 </div>
-                <p className="pt-1 text-[11px] text-amber-200/80 border-t border-amber-500/20">
-                  Admin will verify your UTR shortly and mark the payment status as <strong>Success</strong>, after
-                  which updates will be sent to <span className="text-white">{formData.email}</span>.
+                <p className="pt-1.5 text-[11px] text-amber-200/90 border-t border-amber-500/20 leading-relaxed">
+                  Admin will verify your UTR shortly and mark the payment status as <strong>Success</strong>. All payment, offer, LOR/LOC, and internship updates will be sent exclusively to your registered WhatsApp / mobile number{' '}
+                  <strong className="text-white">{formData.phone}</strong> only.
                 </p>
               </div>
 
@@ -540,11 +552,16 @@ export default function ApplyPage() {
                 )}
               </fieldset>
 
-              {/* STEP 2: CANDIDATE DETAILS */}
+              {/* STEP 2: CANDIDATE DETAILS (WHATSAPP / MOBILE PRIMARY) */}
               <div className="border-t border-[#272332] pt-6 space-y-5">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                  2. Fill Candidate Details
-                </p>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                    2. Fill Candidate Details
+                  </p>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">
+                    <MessageCircle size={12} /> All updates are sent to your WhatsApp / Mobile number only
+                  </span>
+                </div>
 
                 <div className="grid gap-5 sm:grid-cols-2">
                   <div>
@@ -566,41 +583,50 @@ export default function ApplyPage() {
                   </div>
 
                   <div>
-                    <label htmlFor={emailId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                      Email Address <span aria-hidden="true">*</span>
+                    <label htmlFor={phoneId} className="mb-2 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-emerald-300">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Phone size={12} /> Registered WhatsApp / Mobile Number <span aria-hidden="true">*</span>
+                      </span>
+                      <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                        PRIMARY
+                      </span>
                     </label>
                     <input
-                      id={emailId}
-                      name="email"
-                      type="email"
+                      id={phoneId}
+                      name="phone"
+                      type="tel"
                       required
-                      autoComplete="email"
-                      autoCorrect="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
+                      autoComplete="tel"
+                      inputMode="tel"
                       enterKeyHint="next"
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      placeholder="you@example.com"
-                      className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
+                      aria-describedby={phoneHelpId}
+                      value={formData.phone}
+                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                      placeholder="+91 98765 43210"
+                      className="w-full rounded-xl border-2 border-emerald-500/40 bg-[#18161f] px-4 py-3 text-base sm:text-sm font-semibold text-white placeholder-[#605d6a] transition-all focus:border-emerald-400 focus:outline-none"
                     />
+                    <p id={phoneHelpId} className="mt-1.5 text-[11px] text-emerald-300/90">
+                      Mandatory — all payment status, offer letters, LOR/LOC &amp; skill training updates go exclusively to this WhatsApp / mobile number.
+                    </p>
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor={phoneId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
-                    Phone Number
+                  <label htmlFor={emailId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#aaa6b5]">
+                    Email Address <span className="text-[#8e8a99] font-normal">(Optional backup only)</span>
                   </label>
                   <input
-                    id={phoneId}
-                    name="phone"
-                    type="tel"
-                    autoComplete="tel"
-                    inputMode="tel"
+                    id={emailId}
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     enterKeyHint="next"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="+91 98765 43210"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    placeholder="you@example.com (optional — updates go via WhatsApp)"
                     className="w-full rounded-xl border border-[#2b2735] bg-[#18161f] px-4 py-3 text-base sm:text-sm text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
                   />
                 </div>

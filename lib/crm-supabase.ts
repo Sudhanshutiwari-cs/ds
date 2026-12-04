@@ -27,6 +27,20 @@ import {
 
 export const INTERNSHIP_FEE_INR = 100
 
+export function normalizePhoneDigits(phone?: string | null): string {
+  if (!phone) return ''
+  const digits = phone.replace(/\D/g, '')
+  if (digits.length === 10) return `91${digits}`
+  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`
+  return digits
+}
+
+export function buildWhatsAppUrl(phone?: string | null, message?: string): string | null {
+  const digits = normalizePhoneDigits(phone)
+  if (!digits || digits.length < 10) return null
+  return `https://wa.me/${digits}${message ? `?text=${encodeURIComponent(message)}` : ''}`
+}
+
 export {
   VERIFIED_TEST_CREDENTIALS,
   MOCK_INTERNS,
@@ -150,7 +164,8 @@ export interface ApplicationPayment {
   application_id: string
   qr_code_id: string | null
   applicant_name: string
-  applicant_email: string
+  applicant_phone?: string | null
+  applicant_email: string | null
   program_title: string | null
   amount_inr: number
   utr_number: string
@@ -169,8 +184,9 @@ export interface Application {
   id: string
   program_id: string
   applicant_name: string
-  email: string
+  email: string | null
   phone: string | null
+  notification_channel?: string
   resume_path: string | null
   cover_letter: string | null
   status: ApplicationStatus
@@ -315,14 +331,20 @@ export async function submitApplication(data: {
   programId: string
   programTitle?: string
   applicantName: string
-  email: string
-  phone?: string
+  phone: string
+  email?: string
   coverLetter?: string
   resumeFile?: File
   utrNumber: string
   qrCodeId?: string | null
   paymentAmount?: number
 }) {
+  const cleanedPhone = data.phone.trim()
+  const phoneDigits = cleanedPhone.replace(/\D/g, '')
+  if (!phoneDigits || phoneDigits.length < 10) {
+    throw new Error('Please enter a valid 10-digit registered WhatsApp / mobile number.')
+  }
+
   const normalizedUtr = data.utrNumber.trim().toUpperCase()
   if (!normalizedUtr || normalizedUtr.length < 6) {
     throw new Error('Please enter a valid Transaction / UTR Number (minimum 6 characters).')
@@ -350,6 +372,7 @@ export async function submitApplication(data: {
   }
 
   const feeAmount = data.paymentAmount ?? INTERNSHIP_FEE_INR
+  const optionalEmail = data.email?.trim() || null
 
   const { data: application, error } = await crmSupabase
     .from('applications')
@@ -357,8 +380,9 @@ export async function submitApplication(data: {
       {
         program_id: data.programId,
         applicant_name: data.applicantName,
-        email: data.email,
-        phone: data.phone || null,
+        phone: cleanedPhone,
+        email: optionalEmail,
+        notification_channel: 'whatsapp',
         cover_letter: data.coverLetter || null,
         resume_path: resumePath,
         status: 'applied',
@@ -385,7 +409,8 @@ export async function submitApplication(data: {
       application_id: application.id,
       qr_code_id: data.qrCodeId || null,
       applicant_name: data.applicantName,
-      applicant_email: data.email,
+      applicant_phone: cleanedPhone,
+      applicant_email: optionalEmail,
       program_title: application.programs?.title || data.programTitle || 'Internship Program',
       amount_inr: feeAmount,
       utr_number: normalizedUtr,
@@ -1721,7 +1746,8 @@ export interface OfferLetter {
   id: string
   application_id: string | null
   applicant_name: string
-  email: string
+  phone?: string | null
+  email: string | null
   role_title: string
   department: string
   stipend_amount: number
@@ -1756,7 +1782,8 @@ export async function fetchOfferLetterById(id: string) {
 export async function generateOfferLetter(data: {
   applicationId?: string
   applicantName: string
-  email: string
+  phone?: string
+  email?: string | null
   roleTitle?: string
   stipendAmount?: number
   startDate: string
@@ -1768,7 +1795,8 @@ export async function generateOfferLetter(data: {
       {
         application_id: data.applicationId || null,
         applicant_name: data.applicantName,
-        email: data.email,
+        phone: data.phone || null,
+        email: data.email || null,
         role_title: data.roleTitle || 'Software Engineering Intern',
         department: 'Engineering',
         stipend_amount: data.stipendAmount || 18000,

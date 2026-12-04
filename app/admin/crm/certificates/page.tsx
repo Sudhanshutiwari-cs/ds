@@ -18,6 +18,8 @@ import {
   ShieldCheck,
   User,
   X,
+  MessageCircle,
+  Phone,
 } from 'lucide-react'
 import {
   fetchCertificates,
@@ -25,6 +27,7 @@ import {
   fetchInterns,
   Certificate,
   Intern,
+  buildWhatsAppUrl,
 } from '@/lib/crm-supabase'
 
 export default function CrmCertificatesPage() {
@@ -312,6 +315,12 @@ export default function CrmCertificatesPage() {
                           <User size={13} className="text-[#a77aff]" />
                           {cert.interns?.full_name || 'Intern'}
                         </div>
+                        {cert.interns?.phone && (
+                          <div className="mt-1 inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                            <Phone size={10} className="shrink-0" />
+                            <span>{cert.interns.phone}</span>
+                          </div>
+                        )}
                         <div className="text-[11px] text-[#808095] mt-0.5">
                           {cert.interns?.batches?.name || 'Cohort'} • {cert.interns?.batches?.programs?.title || 'Program'}
                         </div>
@@ -362,7 +371,28 @@ export default function CrmCertificatesPage() {
                       </td>
 
                       <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {cert.interns?.phone && (() => {
+                            const origin = typeof window !== 'undefined' ? window.location.origin : ''
+                            const verifyUrl = `${origin}/verify/${cert.verification_code}`
+                            const waUrl = buildWhatsAppUrl(
+                              cert.interns.phone,
+                              `Hi ${cert.interns.full_name || 'Intern'}, your official ${cert.title} (${cert.certificate_number}) from DS Softwares Agency is ready! Verify or download it here: ${verifyUrl}`
+                            )
+                            return waUrl ? (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Send certificate link on registered WhatsApp"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+                              >
+                                <MessageCircle size={12} />
+                                <span>Send on WhatsApp</span>
+                              </a>
+                            ) : null
+                          })()}
+
                           <button
                             onClick={() => handleCopyLink(cert.verification_code)}
                             className="inline-flex items-center gap-1 rounded-lg border border-[#3a3545] bg-[#1a1722] px-2.5 py-1 text-[11px] font-medium text-[#d0ccda] hover:bg-[#252230] transition-colors"

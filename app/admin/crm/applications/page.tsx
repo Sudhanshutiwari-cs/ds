@@ -16,6 +16,7 @@ import {
   GraduationCap,
   Loader2,
   Mail,
+  MessageCircle,
   Phone,
   QrCode,
   RefreshCw,
@@ -32,6 +33,7 @@ import {
   crmSupabase,
   Application,
   ApplicationStatus,
+  buildWhatsAppUrl,
   fetchSignedResumeUrl,
   screenApplicationWithAI,
   generateOfferLetter,
@@ -172,6 +174,7 @@ export default function CrmApplicationsPage() {
       const offer = await generateOfferLetter({
         applicationId: offerModalApp.id,
         applicantName: offerModalApp.applicant_name,
+        phone: offerModalApp.phone || '',
         email: offerModalApp.email,
         roleTitle: offerForm.roleTitle,
         stipendAmount: Number(offerForm.stipendAmount),
@@ -255,11 +258,34 @@ export default function CrmApplicationsPage() {
     }
   }
 
+  const getApplicationWhatsAppMessage = (app: Application) => {
+    const track = app.programs?.title || 'DS Softwares Internship'
+    const paymentNote =
+      app.payment_status === 'success'
+        ? `Your ₹${app.payment_amount || 100} payment (UTR: ${app.payment_utr || 'N/A'}) is VERIFIED.`
+        : app.payment_utr
+          ? `Your ₹${app.payment_amount || 100} payment (UTR: ${app.payment_utr}) is currently Verifying.`
+          : ''
+    return `Hi ${app.applicant_name}, update from DS Softwares Agency regarding your ${track} application (Status: ${app.status.toUpperCase()}). ${paymentNote} All internship updates, offer letter, and LOR/LOC certificate details are sent exclusively to this WhatsApp number.`.trim()
+  }
+
+  const getOfferWhatsAppUrl = (app: Application, offerUrl: string) => {
+    if (!app.phone) return null
+    const track = app.programs?.title || 'Internship'
+    return buildWhatsAppUrl(
+      app.phone,
+      `Hi ${app.applicant_name}, congratulations! Your official Offer Letter for ${track} at DS Softwares Agency is ready. Open & accept your offer here: ${offerUrl}`
+    )
+  }
+
   const filtered = applications.filter((app) => {
+    const q = searchTerm.trim().toLowerCase()
     const matchesSearch =
-      app.applicant_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      app.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (app.phone && app.phone.includes(searchTerm))
+      !q ||
+      app.applicant_name.toLowerCase().includes(q) ||
+      (app.phone && app.phone.toLowerCase().includes(q)) ||
+      (app.email && app.email.toLowerCase().includes(q)) ||
+      (app.payment_utr && app.payment_utr.toLowerCase().includes(q))
 
     const matchesStatus = statusFilter === 'all' || app.status === statusFilter
 
@@ -286,7 +312,7 @@ export default function CrmApplicationsPage() {
             </span>
           </div>
           <p className="mt-1 text-sm text-[#a0a0b0]">
-            AI-driven resume screening, tech-stack fit scoring, and 1-click digital offer dispatch
+            AI-driven resume screening, UTR verification, and 1-click digital offer dispatch (WhatsApp/Mobile primary)
           </p>
         </div>
 
@@ -347,7 +373,7 @@ export default function CrmApplicationsPage() {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by candidate name, email, or phone..."
+            placeholder="Search by WhatsApp / mobile, candidate name, UTR, or email..."
             className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] py-2 pl-9 pr-3 text-xs text-white placeholder-[#606070] focus:border-[#7727ff] focus:outline-none"
           />
         </div>
@@ -413,18 +439,25 @@ export default function CrmApplicationsPage() {
                   const style = statusColors[app.status] || statusColors.applied
                   const hasScore = typeof app.ai_match_score === 'number'
                   const isScreeningThis = screeningId === app.id
+                  const rowWaUrl = app.phone
+                    ? buildWhatsAppUrl(app.phone, getApplicationWhatsAppMessage(app))
+                    : null
 
                   return (
                     <tr key={app.id} className="transition-colors hover:bg-[#1a1a24]/50">
                       <td className="px-5 py-4">
                         <div className="font-bold text-white">{app.applicant_name}</div>
-                        <div className="flex items-center gap-3 mt-1 text-[#a0a0b0] text-[11px]">
-                          <span className="flex items-center gap-1">
-                            <Mail size={12} /> {app.email}
-                          </span>
-                          {app.phone && (
-                            <span className="flex items-center gap-1">
-                              <Phone size={12} /> {app.phone}
+                        <div className="mt-1.5 space-y-1">
+                          {app.phone ? (
+                            <span className="inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
+                              <Phone size={11} className="shrink-0" /> {app.phone}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-amber-300">No mobile recorded</span>
+                          )}
+                          {app.email && (
+                            <span className="flex items-center gap-1 text-[10px] text-[#808095]">
+                              <Mail size={10} /> {app.email}
                             </span>
                           )}
                         </div>
@@ -545,7 +578,20 @@ export default function CrmApplicationsPage() {
                       </td>
 
                       <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {rowWaUrl && (
+                            <a
+                              href={rowWaUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Send update to registered WhatsApp"
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+                            >
+                              <MessageCircle size={11} />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
+
                           <button
                             onClick={() => handleOpenOfferModal(app)}
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25 transition-colors"
@@ -590,7 +636,9 @@ export default function CrmApplicationsPage() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-white">AI Candidate Screening Report</h3>
-                  <p className="text-xs text-[#a0a0b0]">{aiModalApp.applicant_name} • {aiModalApp.email}</p>
+                  <p className="text-xs text-[#a0a0b0]">
+                    {aiModalApp.applicant_name} • {aiModalApp.phone || aiModalApp.email || 'No mobile'}
+                  </p>
                 </div>
               </div>
               <button onClick={() => setAiModalApp(null)} className="text-[#a0a0b0] hover:text-white">
@@ -739,7 +787,17 @@ export default function CrmApplicationsPage() {
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-3 pt-2">
+                <div className="flex flex-wrap justify-end gap-3 pt-2">
+                  {getOfferWhatsAppUrl(offerModalApp, createdOffer.url) && (
+                    <a
+                      href={getOfferWhatsAppUrl(offerModalApp, createdOffer.url)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500"
+                    >
+                      <MessageCircle size={14} /> Send Offer on WhatsApp
+                    </a>
+                  )}
                   <Link
                     href={`/offer/${createdOffer.id}`}
                     target="_blank"
@@ -763,7 +821,13 @@ export default function CrmApplicationsPage() {
                 <div className="rounded-xl border border-[#2a2a35] bg-[#1a1a24] p-3">
                   <p className="text-xs text-[#a0a0b0]">Candidate Name:</p>
                   <p className="text-sm font-bold text-white">{offerModalApp.applicant_name}</p>
-                  <p className="text-xs text-purple-300 font-mono mt-0.5">{offerModalApp.email}</p>
+                  <p className="mt-1 inline-flex items-center gap-1 text-xs font-mono font-bold text-emerald-300">
+                    <Phone size={11} />
+                    {offerModalApp.phone || 'No WhatsApp/mobile recorded'}
+                  </p>
+                  {offerModalApp.email && (
+                    <p className="text-[11px] text-[#808095] mt-0.5">Email: {offerModalApp.email}</p>
+                  )}
                 </div>
 
                 <div>

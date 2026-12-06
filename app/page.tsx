@@ -4,14 +4,22 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  Award,
   BarChart3,
   Bot,
   Braces,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   Code2,
+  Coins,
+  FileCheck2,
   Globe2,
+  GraduationCap,
   Layers3,
   Menu,
+  MessageCircle,
   Palette,
   ShieldCheck,
   Smartphone,
@@ -21,6 +29,14 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
+import { BrandLogo } from '@/components/BrandLogo'
+import {
+  INTERNSHIP_FEE_INR,
+  MOCK_PROGRAMS,
+  Program,
+  fetchPrograms,
+  parseProgramDetails,
+} from '@/lib/crm-supabase'
 
 // Initialize Supabase client
 const supabase = createClient(
@@ -169,11 +185,41 @@ const defaultStats: StatsDisplay[] = [
   { number: '24/7', label: 'Support & Maintenance' },
 ]
 
+const internshipHighlights = [
+  {
+    icon: FileCheck2,
+    title: 'LOR Certificate',
+    subtitle: 'Official Letter of Recommendation for standout interns',
+  },
+  {
+    icon: Award,
+    title: 'LOC Certificate',
+    subtitle: 'Verified Letter of Completion upon finishing deliverables',
+  },
+  {
+    icon: GraduationCap,
+    title: 'Skill Training',
+    subtitle: 'Practical guided workflows (with basic training tracks)',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'QR Verification',
+    subtitle: 'Employer-verifiable credentials hosted on our portal',
+  },
+  {
+    icon: Coins,
+    title: 'Incentives',
+    subtitle: 'Performance-linked rewards & real portfolio experience',
+  },
+]
+
 export default function Page() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [projects, setProjects] = useState<Project[]>([])
   const [services, setServices] = useState<Service[]>([])
   const [testimonials, setTestimonials] = useState<TestimonialDisplay[]>([])
+  const [internshipPrograms, setInternshipPrograms] = useState<Program[]>(MOCK_PROGRAMS)
+  const [showAllPrograms, setShowAllPrograms] = useState(false)
   const [siteSettings, setSiteSettings] = useState<any>(null)
   const [stats, setStats] = useState<StatsDisplay[]>(defaultStats)
   const [loading, setLoading] = useState(true)
@@ -300,6 +346,16 @@ export default function Page() {
           setServices(servicesData)
         }
 
+        // Load active internship tracks cleanly (falls back gracefully to seeded catalog)
+        try {
+          const crmPrograms = await fetchPrograms()
+          if (crmPrograms && crmPrograms.length > 0) {
+            setInternshipPrograms(crmPrograms)
+          }
+        } catch (crmErr) {
+          console.warn('Internship catalog fallback active:', crmErr)
+        }
+
         // Fetch featured testimonials if no project testimonials found
         if (testimonials.length === 0) {
           const { data: featuredTestimonials, error: testimonialsError } = await supabase
@@ -357,8 +413,8 @@ export default function Page() {
     return (
       <main className="min-h-screen flex items-center justify-center bg-[#050506] text-[#f7f5ff]">
         <div className="text-center">
-          <div className="text-4xl font-black mb-4">
-            <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+          <div className="mb-4 flex justify-center">
+            <BrandLogo size="lg" priority />
           </div>
           <p className="text-[#aaa6b5]">Loading...</p>
         </div>
@@ -388,12 +444,14 @@ export default function Page() {
   const trustedBy = siteSettings?.trusted_by || []
 
   // Split subheadline for display if needed
-  const subheadlineParts = subheadline.split('. ')
-  const heroHeadline = subheadlineParts[0] || 'Innovating Tomorrow.'
-  const heroSubheadline = subheadlineParts[1]?.replace('.', '') || 'Building Today.'
+  const subheadlineParts = subheadline.split('.')
+  const heroHeadline = (subheadlineParts[0] || 'Innovating Tomorrow').trim()
+  const rawSecond = (subheadlineParts[1] || 'Today').trim().replace(/^Building\s+/i, '')
+  const heroSubheadline = rawSecond || 'Today'
+  const visiblePrograms = showAllPrograms ? internshipPrograms : internshipPrograms.slice(0, 6)
 
   return (
-    <main className="min-h-screen overflow-hidden bg-[#050506] font-sans text-[#f7f5ff] selection:bg-[#7428ff] selection:text-[#f7f5ff]">
+    <div className="min-h-screen overflow-hidden bg-[#050506] font-sans text-[#f7f5ff] selection:bg-[#7428ff] selection:text-[#f7f5ff]">
       <style jsx global>{`
         html { scroll-behavior: smooth; background: #050506; }
         body { margin: 0; background: #050506; }
@@ -415,58 +473,91 @@ export default function Page() {
         .hero-delay-3 { animation-delay: .4s; }
         .hero-delay-4 { animation-delay: .55s; }
         .hero-gradient-text { color: transparent; background: linear-gradient(90deg,#a77aff 0%,#f7f5ff 45%,#7727ff 75%,#a77aff 100%); background-size: 200% auto; background-clip: text; -webkit-background-clip: text; animation: shimmer 5s linear infinite; }
+        .deferred-section { content-visibility: auto; contain-intrinsic-size: auto none auto 900px; }
+        .visually-hidden:where(:not(:focus-within, :active)) { position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; border: 0 !important; white-space: nowrap !important; }
+        :where(a:any-link, button):focus-visible { outline: 2px solid #b58cff; outline-offset: 3px; }
         @media (prefers-reduced-motion: reduce) { .hero-halo, .hero-copy, .hero-primary-button, .hero-panel, .hero-reveal, .hero-gradient-text { animation: none; } .hero-reveal { opacity: 1; transform: none; } }
       `}</style>
 
+      <a
+        href="#main-content"
+        className="visually-hidden fixed left-4 top-4 z-[60] rounded-lg bg-[#6417ed] px-4 py-2 text-sm font-bold text-white shadow-xl"
+      >
+        Skip to main content
+      </a>
+
       <header className="absolute inset-x-0 top-0 z-50 mx-auto flex h-20 max-w-6xl items-center justify-between px-4 sm:h-24 sm:px-6 lg:px-8">
-        <a href="#home" aria-label="DS Softwares home" className="text-xl font-black tracking-[-0.04em] sm:text-2xl">
-          <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+        <a href="#home" aria-label="DS Softwares home" className="shrink-0">
+          <BrandLogo size="sm" priority />
         </a>
-        <nav aria-label="Primary navigation" className="hidden items-center gap-9 text-sm font-medium text-[#aaa6b5] md:flex">
-          <a className="transition-colors hover:text-[#f7f5ff]" href="#home">Home</a>
+        <nav aria-label="Primary" className="hidden items-center gap-7 text-sm font-medium text-[#aaa6b5] lg:flex">
+          <a
+            aria-current="page"
+            className="border-b-2 border-[#7727ff] pb-0.5 text-[#f7f5ff] transition-colors"
+            href="#home"
+          >
+            Home
+          </a>
           <a className="transition-colors hover:text-[#f7f5ff]" href="/services">Services</a>
           <a className="transition-colors hover:text-[#f7f5ff]" href="#work">Work</a>
+          <a className="inline-flex items-center gap-1.5 text-emerald-300 transition-colors hover:text-emerald-200" href="#internships">
+            Internships
+          </a>
           {testimonials.length > 0 && (
             <a className="transition-colors hover:text-[#f7f5ff]" href="#testimonials">Testimonials</a>
           )}
           <a className="transition-colors hover:text-[#f7f5ff]" href="/about">About</a>
         </nav>
-        <div className="hidden items-center gap-3 md:flex">
-          <a href="/contact" className="rounded-lg border border-[#6d6877] px-5 py-3 text-sm font-semibold transition-colors hover:border-[#f7f5ff]">Request a Demo</a>
+        <div className="hidden shrink-0 items-center gap-3 lg:flex">
+          <a href="/apply" className="rounded-lg border border-emerald-500/45 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-300 transition-colors hover:border-emerald-400 hover:bg-emerald-500/20">
+            Apply Internship
+          </a>
           <a href="/contact" className="rounded-lg bg-[#6417ed] px-6 py-3 text-sm font-semibold transition-colors hover:bg-[#7727ff]">Get Started</a>
         </div>
-        <button onClick={() => setMenuOpen(!menuOpen)} className="rounded-lg border border-[#6d6877] p-2 md:hidden" aria-expanded={menuOpen} aria-label="Toggle navigation">
-          {menuOpen ? <X size={20} /> : <Menu size={20} />}
+        <button type="button" onClick={() => setMenuOpen(!menuOpen)} className="rounded-lg border border-[#6d6877] p-2.5 lg:hidden" aria-expanded={menuOpen} aria-label="Toggle navigation">
+          {menuOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
         </button>
         {menuOpen && (
-          <nav className="absolute left-4 right-4 top-16 flex flex-col gap-1 rounded-xl border border-[#3f3b49] bg-[#111013] p-3 text-sm shadow-2xl sm:left-6 sm:right-6 sm:top-20 md:hidden">
-            <a href="/services" onClick={() => setMenuOpen(false)}>Services</a>
-            <a href="#work" onClick={() => setMenuOpen(false)}>Work</a>
+          <nav aria-label="Mobile" className="absolute left-4 right-4 top-16 flex flex-col gap-1 rounded-xl border border-[#3f3b49] bg-[#111013] p-3 text-sm shadow-2xl sm:left-6 sm:right-6 sm:top-20 lg:hidden">
+            <a className="rounded-lg px-3 py-2.5 hover:bg-[#1a1822]" href="/services" onClick={() => setMenuOpen(false)}>Services</a>
+            <a className="rounded-lg px-3 py-2.5 hover:bg-[#1a1822]" href="#work" onClick={() => setMenuOpen(false)}>Work</a>
+            <a className="rounded-lg px-3 py-2.5 font-semibold text-emerald-300 hover:bg-[#1a1822]" href="#internships" onClick={() => setMenuOpen(false)}>Internships · ₹{INTERNSHIP_FEE_INR}</a>
             {testimonials.length > 0 && (
-              <a href="#testimonials" onClick={() => setMenuOpen(false)}>Testimonials</a>
+              <a className="rounded-lg px-3 py-2.5 hover:bg-[#1a1822]" href="#testimonials" onClick={() => setMenuOpen(false)}>Testimonials</a>
             )}
-            <a href="/about" onClick={() => setMenuOpen(false)}>About</a>
-            <a href="/contact" onClick={() => setMenuOpen(false)} className="font-bold text-[#9a5cff]">Start a project</a>
+            <a className="rounded-lg px-3 py-2.5 hover:bg-[#1a1822]" href="/about" onClick={() => setMenuOpen(false)}>About</a>
+            <a href="/apply" onClick={() => setMenuOpen(false)} className="rounded-lg bg-emerald-500/10 px-3 py-2.5 font-bold text-emerald-300">Apply for Internship</a>
+            <a href="/contact" onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-2.5 font-bold text-[#9a5cff]">Start a project</a>
           </nav>
         )}
       </header>
 
-      <section id="home" className="relative flex min-h-[950px] sm:min-h-[900px] lg:min-h-[860px] flex-col items-center px-4 pt-36 text-center min-[380px]:pt-40 sm:px-6 sm:pt-48 lg:pt-52">
+      <main id="main-content" tabIndex={-1}>
+      <section id="home" className="relative flex min-h-[820px] flex-col items-center justify-between px-4 pb-10 pt-32 text-center min-[380px]:pt-36 sm:px-6 sm:pb-12 sm:pt-44 lg:min-h-[860px] lg:pb-14 lg:pt-48">
         <div aria-hidden="true" className="hero-halo pointer-events-none absolute left-1/2 top-28 h-[500px] w-[760px] rounded-[50%] border-[16px] border-[#efe9ff] bg-[radial-gradient(ellipse_at_center,#6d1fff_0%,#251047_46%,#09080b_70%)] shadow-[0_0_65px_20px_#7727ff,0_0_26px_8px_#f1e9ff] sm:top-32 sm:h-[570px] sm:w-[1000px] sm:border-[20px] lg:top-36 lg:h-[610px] lg:w-[1180px] lg:border-[24px]" />
         <div className="hero-copy relative z-10 max-w-4xl">
-          <p className="hero-reveal mb-5 text-sm font-bold uppercase tracking-[0.22em] text-[#a77aff]">{headline}</p>
+          <a
+            href="#internships"
+            className="hero-reveal mb-5 inline-flex max-w-full flex-wrap items-center justify-center gap-2 rounded-full border border-emerald-400/35 bg-[#12101a]/90 px-4 py-1.5 text-xs font-semibold text-emerald-300 shadow-[0_0_24px_#10b98126] transition-colors hover:border-emerald-300"
+          >
+            <GraduationCap size={14} aria-hidden="true" />
+            <span>2026 Internships Open ({internshipPrograms.length} Tracks · ₹{INTERNSHIP_FEE_INR} INR)</span>
+            <ArrowRight size={13} aria-hidden="true" />
+          </a>
+          <p className="hero-reveal mb-4 text-sm font-bold uppercase tracking-[0.22em] text-[#a77aff]">{headline}</p>
           <h1 className="hero-reveal hero-delay-1 text-balance text-4xl font-black leading-[1.08] tracking-[-0.045em] min-[380px]:text-5xl sm:text-6xl lg:text-7xl">
-            {heroHeadline}.<br />Building <span className="hero-gradient-text">{heroSubheadline}.</span>
+            {heroHeadline}.<br />Building <span className="hero-gradient-text whitespace-nowrap">{heroSubheadline}.</span>
           </h1>
           <p className="hero-reveal hero-delay-2 mx-auto mt-7 max-w-2xl text-pretty text-base leading-relaxed text-[#c2becb] sm:text-lg">
             {description}
           </p>
           <div className="hero-reveal hero-delay-3 mt-9 flex flex-col justify-center gap-3 sm:flex-row">
             <a href="/contact" className="hero-primary-button rounded-lg bg-[#6417ed] px-7 py-4 text-sm font-bold transition-transform hover:-translate-y-0.5">{ctaPrimary}</a>
+            <a href="#internships" className="rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-7 py-4 text-sm font-bold text-emerald-200 transition-colors hover:border-emerald-400 hover:bg-emerald-500/25">Explore Internships</a>
             <a href="#work" className="rounded-lg border border-[#817b89] bg-[#111013]/70 px-7 py-4 text-sm font-bold transition-colors hover:border-[#f7f5ff]">{ctaSecondary}</a>
           </div>
         </div>
-        <div className="hero-panel hero-reveal hero-delay-4 absolute bottom-2 sm:bottom-6 lg:bottom-8 z-20 grid w-[calc(100%-2rem)] max-w-5xl grid-cols-2 items-center gap-4 rounded-2xl border border-[#716d78] bg-[#111013]/95 px-4 py-5 text-left shadow-2xl sm:grid-cols-4 sm:gap-6 sm:px-7 sm:py-6 lg:grid-cols-5">
+        <div className="hero-panel hero-reveal hero-delay-4 relative z-20 mt-14 grid w-full max-w-5xl grid-cols-2 items-center gap-4 rounded-2xl border border-[#716d78] bg-[#111013]/95 px-4 py-5 text-left shadow-2xl sm:mt-16 sm:grid-cols-4 sm:gap-6 sm:px-7 sm:py-6 lg:grid-cols-5">
           <div className="col-span-2 flex items-center gap-5 border-[#5b5662] lg:col-span-1 lg:border-r">
             <div>
               <div className="flex text-[#f6ce46]">{[1,2,3,4,5].map(n => <Star key={n} size={11} fill="currentColor" />)}</div>
@@ -575,8 +666,177 @@ export default function Page() {
             ))}
           </div>
           <a href="/projects" className="mt-12 inline-flex items-center gap-2 rounded-lg bg-[#6417ed] px-6 sm:px-8 py-3 sm:py-4 text-sm font-bold transition-colors hover:bg-[#7727ff]">
-            Explore Case Studies <ArrowUpRight size={17} />
+            Explore Case Studies <ArrowUpRight size={17} aria-hidden="true" />
           </a>
+        </div>
+      </section>
+
+      {/* Internship Program Section */}
+      <section id="internships" className="deferred-section relative border-y border-[#241f31] bg-[radial-gradient(ellipse_at_top,#1d0d3d_0%,#09080d_55%,#050506_100%)] px-4 py-20 sm:px-6 sm:py-24 lg:py-28">
+        <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-0 h-72 w-3/4 -translate-x-1/2 bg-[#7727ff]/15 blur-3xl" />
+        <div className="relative mx-auto max-w-7xl">
+          <div className="text-center">
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#7727ff]/40 bg-[#7727ff]/15 px-3.5 py-1 text-xs font-bold uppercase tracking-[0.16em] text-[#c8b4ff]">
+                <GraduationCap size={14} aria-hidden="true" /> DS Softwares Internship 2026
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-emerald-300">
+                Flat Fee: ₹{INTERNSHIP_FEE_INR} INR · All Tracks
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-200">
+                <MessageCircle size={13} aria-hidden="true" /> Instant Portal ID on WhatsApp
+              </span>
+            </div>
+
+            <h2 className="mt-5 text-balance text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-5xl">
+              Learn Real Skills. <span className="text-[#a77aff]">Launch Your Career.</span>
+            </h2>
+            <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-[#c2becb] sm:text-base">
+              Open to college students and freshers from all courses. Get guided practical training, official internship documentation, verifiable QR credentials, and instant portal login on your WhatsApp.
+            </p>
+          </div>
+
+          {/* 5 Program Benefits */}
+          <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {internshipHighlights.map((item) => {
+              const Icon = item.icon
+              return (
+                <div
+                  key={item.title}
+                  className="rounded-2xl border border-[#322c42] bg-[#111017]/95 p-4 flex flex-col gap-2"
+                >
+                  <div className="flex size-9 items-center justify-center rounded-xl border border-[#7727ff]/35 bg-[#7727ff]/15 text-[#b58cff]">
+                    <Icon size={17} aria-hidden="true" />
+                  </div>
+                  <h3 className="text-sm font-bold text-white">{item.title}</h3>
+                  <p className="text-xs leading-relaxed text-[#aaa6b5]">{item.subtitle}</p>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Live Tracks Catalog Grid */}
+          <div className="mt-12">
+            <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-white sm:text-xl">
+                  Available Internship Programs ({internshipPrograms.length} Tracks)
+                </h3>
+                <p className="text-xs text-[#aaa6b5]">
+                  Select any specialization below to go straight to registration for ₹{INTERNSHIP_FEE_INR} INR.
+                </p>
+              </div>
+              <a
+                href="/verify"
+                className="inline-flex w-fit items-center gap-1.5 text-xs font-bold text-[#c8b4ff] transition-colors hover:text-white"
+              >
+                <CheckCircle2 size={14} className="text-emerald-400" aria-hidden="true" />
+                Verify an existing certificate →
+              </a>
+            </div>
+
+            <div className="grid gap-4 sm:gap-5 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
+              {visiblePrograms.map((prog) => {
+                const { eligibility, summary } = parseProgramDetails(prog.description)
+                const hasBasicTraining = eligibility.toLowerCase().includes('basic training')
+
+                return (
+                  <article
+                    key={prog.id}
+                    className="group flex flex-col justify-between rounded-2xl border border-[#3a3449] bg-[#111015]/95 p-5 sm:p-6 transition-all hover:-translate-y-1 hover:border-[#7727ff]"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#a77aff]">
+                          {prog.department || 'Internship'}
+                        </span>
+                        <span className="shrink-0 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-black text-emerald-300">
+                          ₹{INTERNSHIP_FEE_INR} INR
+                        </span>
+                      </div>
+
+                      <h4 className="mt-2 text-lg font-bold leading-snug text-white">{prog.title}</h4>
+
+                      {summary && (
+                        <p className="mt-2.5 line-clamp-2 text-sm leading-relaxed text-[#aaa6b5]">
+                          {summary}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="mt-5 flex items-center justify-between gap-2 border-t border-[#262233] pt-4">
+                      <span
+                        className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-[11px] font-semibold ${
+                          hasBasicTraining
+                            ? 'border border-amber-500/30 bg-amber-500/10 text-amber-300'
+                            : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                        }`}
+                      >
+                        {eligibility}
+                      </span>
+
+                      <a
+                        href={`/apply?programId=${prog.id}`}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-white transition-colors group-hover:text-[#b58cff]"
+                      >
+                        <span>Apply Now</span>
+                        <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                      </a>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+
+            {internshipPrograms.length > 6 && (
+              <div className="mt-7 text-center">
+                <button
+                  type="button"
+                  aria-expanded={showAllPrograms}
+                  onClick={() => setShowAllPrograms((prev) => !prev)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#4a435c] bg-[#16141f] px-5 py-2.5 text-xs font-bold text-[#d7d3de] transition-colors hover:border-[#8b4cff] hover:text-white"
+                >
+                  {showAllPrograms ? (
+                    <>
+                      <span>Show Featured Tracks</span>
+                      <ChevronUp size={15} aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      <span>View All {internshipPrograms.length} Internship Tracks</span>
+                      <ChevronDown size={15} aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Primary Internship CTAs */}
+          <div className="mt-12 flex flex-col items-center justify-center gap-3 rounded-2xl border border-[#3a334a] bg-[#12101a]/90 p-6 text-center sm:flex-row sm:justify-between sm:text-left">
+            <div>
+              <h3 className="text-base font-bold text-white sm:text-lg">
+                Ready to start your internship journey?
+              </h3>
+              <p className="mt-1 text-xs text-[#aaa6b5] sm:text-sm">
+                Fill your details, scan UPI QR (₹{INTERNSHIP_FEE_INR} INR), and get instant Mobile ID &amp; Password on WhatsApp.
+              </p>
+            </div>
+            <div className="flex w-full flex-wrap items-center justify-center gap-3 sm:w-auto sm:justify-end">
+              <a
+                href="/portal"
+                className="inline-flex items-center gap-2 rounded-lg border border-[#6d6877] bg-[#191624] px-5 py-3 text-sm font-bold text-white transition-colors hover:border-[#f7f5ff]"
+              >
+                Intern Portal Login
+              </a>
+              <a
+                href="/apply"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#6417ed] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-[#6417ed]/30 transition-colors hover:bg-[#7727ff]"
+              >
+                Apply Now · ₹{INTERNSHIP_FEE_INR} <ArrowUpRight size={16} aria-hidden="true" />
+              </a>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -615,7 +875,7 @@ export default function Page() {
 
       {/* Contact Section */}
       <section id="contact" className="px-4 py-20 sm:px-6 sm:py-24 lg:py-28 text-center">
-        <Globe2 className="mx-auto text-[#7727ff]" size={32} />
+        <Globe2 className="mx-auto text-[#7727ff]" size={32} aria-hidden="true" />
         <h2 className="mx-auto mt-6 max-w-3xl text-balance text-3xl font-black tracking-tight sm:text-4xl lg:text-5xl">
           Have an idea? Let&apos;s make it impossible to ignore.
         </h2>
@@ -626,14 +886,15 @@ export default function Page() {
           Start a Project
         </a>
       </section>
+      </main>
 
       {/* Footer */}
       <footer className="border-t border-[#211d27] bg-[#09080b] px-4 py-12 sm:px-6 sm:py-16">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-col justify-between gap-8 border-b border-[#211d27] pb-10 sm:gap-10 sm:pb-12 lg:flex-row lg:items-end">
             <div className="max-w-xl">
-              <a href="/" aria-label="DS Softwares home" className="text-2xl font-black tracking-[-0.04em]">
-                <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+              <a href="/" aria-label="DS Softwares home" className="inline-flex">
+                <BrandLogo size="md" />
               </a>
               <h2 className="mt-5 text-balance text-2xl font-black tracking-tight min-[380px]:text-3xl sm:mt-6 sm:text-4xl">
                 Digital work that earns attention and drives growth.
@@ -691,6 +952,6 @@ export default function Page() {
           </div>
         </div>
       </footer>
-    </main>
+    </div>
   )
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
+import { BrandLogo } from '@/components/BrandLogo'
 import {
   AlertTriangle,
   Banknote,
@@ -792,10 +793,8 @@ export default function CrmPayslipsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-3xl border border-[#3a3545] bg-[#111015] p-6 sm:p-8 shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-[#22222d]">
-              <div className="flex items-center gap-2">
-                <span className="text-xl font-black">
-                  <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
-                </span>
+              <div className="flex items-center gap-2.5">
+                <BrandLogo size="sm" wordmarkClassName="text-lg sm:text-xl" />
                 <span className="rounded-md border border-[#7727ff]/40 bg-[#7727ff]/20 px-2 py-0.5 text-[10px] font-bold text-[#c8b4ff]">
                   Official Stipend Voucher
                 </span>

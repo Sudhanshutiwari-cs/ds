@@ -3,7 +3,8 @@
 import React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Command, X, User, LogOut } from 'lucide-react'
+import { X, User, LogOut } from 'lucide-react'
+import { BrandLogo } from '@/components/BrandLogo'
 import { navigationSections } from './types'
 import { useAdmin } from './AdminContext'
 
@@ -14,6 +15,7 @@ export default function AdminSidebar() {
     setSidebarOpen,
     handleLogout,
     newContactsCount,
+    pendingWhatsAppCount,
     adminEmail,
     adminName,
     roleInfo,
@@ -37,9 +39,7 @@ export default function AdminSidebar() {
         {/* Brand Header */}
         <div className="flex items-center justify-between h-16 px-6 border-b border-[#2a2a35] bg-gradient-to-r from-[#1a1a24] to-[#131318]">
           <Link href="/admin" className="flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#7727ff] to-[#6417ed] flex items-center justify-center shadow-lg shadow-purple-500/20 group-hover:scale-105 transition-transform">
-              <Command size={20} className="text-white" />
-            </div>
+            <BrandLogo size="md" showWordmark={false} priority className="shrink-0 group-hover:scale-105 transition-transform" />
             <div>
               <h1 className="text-xl font-bold">
                 <span className="text-[#a77aff]">DS</span> <span className="bg-gradient-to-r from-[#667eea] to-[#764ba2] bg-clip-text text-transparent">Admin</span>
@@ -109,6 +109,12 @@ export default function AdminSidebar() {
                       {item.id === 'contacts' && newContactsCount > 0 && (
                         <span className="ml-auto px-2 py-0.5 text-xs bg-red-500 text-white font-bold rounded-full animate-pulse">
                           {newContactsCount}
+                        </span>
+                      )}
+
+                      {item.id === 'crm-whatsapp-outbox' && pendingWhatsAppCount > 0 && (
+                        <span className="ml-auto px-2 py-0.5 text-xs bg-emerald-600 text-white font-bold rounded-full">
+                          {pendingWhatsAppCount}
                         </span>
                       )}
 

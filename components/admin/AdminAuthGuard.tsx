@@ -25,6 +25,7 @@ import AdminModal from './AdminModal'
 import CommandPalette from './CommandPalette'
 import { navigationSections } from './types'
 import { getRequiredRolesLabel } from '@/lib/rbac'
+import { BrandLogo } from '@/components/BrandLogo'
 
 export default function AdminAuthGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -60,8 +61,8 @@ export default function AdminAuthGuard({ children }: { children: React.ReactNode
           {/* Brand Card */}
           <div className="bg-[#131318]/90 backdrop-blur-xl border border-[#2a2a35] rounded-3xl p-8 shadow-2xl">
             <div className="text-center mb-8">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#7727ff] to-[#6417ed] flex items-center justify-center mx-auto mb-4 shadow-xl shadow-purple-500/25">
-                <Command size={28} className="text-white" />
+              <div className="flex justify-center mb-4">
+                <BrandLogo size="xl" showWordmark={false} priority />
               </div>
               <h1 className="text-2xl font-bold tracking-tight text-white">
                 <span className="text-[#a77aff]">DS</span> Softwares

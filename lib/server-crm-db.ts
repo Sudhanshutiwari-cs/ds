@@ -157,6 +157,44 @@ export async function dispatchAutomaticWhatsAppMessage(
   return { deliveryMode: 'wa_link' }
 }
 
+async function recordWhatsAppOutboxItem(params: {
+  recipientName: string
+  phone: string
+  phoneDigits: string
+  eventType: string
+  messageText: string
+  deliveryMode: 'api_sent' | 'wa_link'
+  applicationId?: string | null
+  referenceLabel?: string | null
+}): Promise<string | null> {
+  const pool = getCrmPool()
+  const status = params.deliveryMode === 'api_sent' ? 'sent' : 'pending'
+  const sentAt = params.deliveryMode === 'api_sent' ? new Date().toISOString() : null
+  const sentBy = params.deliveryMode === 'api_sent' ? 'WhatsApp API' : null
+  const { rows } = await pool.query<{ id: string }>(
+    `
+    insert into public.whatsapp_outbox (
+      recipient_name, phone, phone_digits, event_type, message_text,
+      status, application_id, reference_label, sent_by, sent_at
+    ) values ($1, $2, $3, $4, $5, $6, $7::uuid, $8, $9, $10::timestamptz)
+    returning id
+    `,
+    [
+      params.recipientName,
+      params.phone,
+      params.phoneDigits,
+      params.eventType,
+      params.messageText,
+      status,
+      params.applicationId || null,
+      params.referenceLabel || null,
+      sentBy,
+      sentAt,
+    ]
+  )
+  return rows[0]?.id || null
+}
+
 async function resolveDefaultBatchForProgram(client: PoolClient, programId?: string | null) {
   if (!programId) return null
   const { rows } = await client.query<{ id: string }>(
@@ -437,6 +475,16 @@ export async function provisionInternOnApply(params: {
   })
   const whatsappUrl = buildWhatsAppUrl(digits, whatsappMessage)
   const { deliveryMode, apiError } = await dispatchAutomaticWhatsAppMessage(digits, whatsappMessage)
+  const outboxId = await recordWhatsAppOutboxItem({
+    recipientName: params.fullName,
+    phone: params.phone,
+    phoneDigits: digits,
+    eventType: alreadyRegistered ? 'application_received' : 'credentials_issued',
+    messageText: whatsappMessage,
+    deliveryMode,
+    applicationId: params.applicationId,
+    referenceLabel: `${params.programTitle || 'Internship'} • UTR ${params.utrNumber.trim().toUpperCase()}`,
+  }).catch(() => null)
 
   return {
     alreadyRegistered,
@@ -447,6 +495,7 @@ export async function provisionInternOnApply(params: {
     whatsappMessage,
     deliveryMode,
     apiError: apiError || null,
+    outboxId,
   }
 }
 
@@ -492,6 +541,7 @@ export async function resetInternCredentialsForApplication(params: {
   let userId: string
   let fullName: string
   let digits: string
+  let rawPhone = ''
   let loginId: string
   let programTitle: string | null = null
   let utrNumber: string | null = null
@@ -538,6 +588,7 @@ export async function resetInternCredentialsForApplication(params: {
     if (!digits || digits.length < 10) {
       throw new Error('Candidate does not have a valid WhatsApp / mobile number recorded.')
     }
+    rawPhone = app.phone || formatLoginMobile(digits)
 
     fullName = app.applicant_name
     programTitle = app.program_title
@@ -663,6 +714,16 @@ export async function resetInternCredentialsForApplication(params: {
   })
   const whatsappUrl = buildWhatsAppUrl(digits, whatsappMessage)
   const { deliveryMode, apiError } = await dispatchAutomaticWhatsAppMessage(digits, whatsappMessage)
+  const outboxId = await recordWhatsAppOutboxItem({
+    recipientName: fullName,
+    phone: rawPhone || loginId,
+    phoneDigits: digits,
+    eventType: 'credentials_reset',
+    messageText: whatsappMessage,
+    deliveryMode,
+    applicationId: params.applicationId,
+    referenceLabel: `${programTitle || 'Internship'}${utrNumber ? ` • UTR ${utrNumber}` : ''}`,
+  }).catch(() => null)
 
   return {
     userId,
@@ -672,6 +733,7 @@ export async function resetInternCredentialsForApplication(params: {
     whatsappMessage,
     deliveryMode,
     apiError: apiError || null,
+    outboxId,
   }
 }
 

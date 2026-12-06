@@ -16,6 +16,7 @@ import {
   User,
 } from 'lucide-react'
 import { verifyCertificate, Certificate } from '@/lib/crm-supabase'
+import { BrandLogo } from '@/components/BrandLogo'
 
 export default function CertificateVerificationPage() {
   const params = useParams()
@@ -51,8 +52,8 @@ export default function CertificateVerificationPage() {
     <main className="min-h-screen bg-[#050506] font-sans text-white flex flex-col justify-between selection:bg-[#7727ff] py-6 px-4 sm:px-6">
       {/* Top Navbar */}
       <header className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between border-b border-[#211d2b] pb-4">
-        <Link href="/" className="text-lg font-black tracking-[-0.04em]">
-          <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+        <Link href="/" aria-label="DS Softwares home" className="inline-flex items-center">
+          <BrandLogo size="sm" priority />
         </Link>
         <Link
           href="/verify"
@@ -119,8 +120,9 @@ export default function CertificateVerificationPage() {
               {/* Certificate Inner Border */}
               <div className="rounded-2xl border border-[#2b2738] p-6 sm:p-10 relative">
                 {/* Header Branding */}
-                <div className="flex justify-center items-center gap-2 mb-2">
-                  <span className="text-2xl font-black tracking-[-0.03em]">
+                <div className="flex flex-col justify-center items-center gap-2.5 mb-3">
+                  <BrandLogo size="lg" showWordmark={false} />
+                  <span className="text-2xl font-black tracking-[-0.03em] text-white">
                     <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
                   </span>
                 </div>

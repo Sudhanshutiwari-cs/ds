@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useId, useState } from 'react'
+import Link from 'next/link'
 import {
   AlertCircle,
   Banknote,
@@ -29,6 +30,7 @@ import {
   ApplicationPayment,
   ProvisionedInternCredentials,
   adminResetInternCredentials,
+  buildPaymentStatusWhatsAppMessage,
   buildWhatsAppUrl,
   fetchPaymentQrCodes,
   uploadAndCreateQrCode,
@@ -65,7 +67,7 @@ const paymentStatusBadges: Record<
 }
 
 export default function CrmPaymentsPage() {
-  const { adminRole, adminName } = useAdmin()
+  const { adminRole, adminName, refreshPendingWhatsApp } = useAdmin()
 
   const [activeTab, setActiveTab] = useState<'payments' | 'qrcodes'>('payments')
   const [payments, setPayments] = useState<ApplicationPayment[]>([])
@@ -155,6 +157,7 @@ export default function CrmPaymentsPage() {
             : p
         )
       )
+      refreshPendingWhatsApp().catch(() => {})
     } catch (err: any) {
       alert(`Failed to update payment status: ${err.message || err}`)
     } finally {
@@ -239,6 +242,7 @@ export default function CrmPaymentsPage() {
     try {
       const credentials = await adminResetInternCredentials(pay.application_id, adminRole)
       setCredsModal({ applicantName: pay.applicant_name, credentials })
+      refreshPendingWhatsApp().catch(() => {})
     } catch (err: any) {
       alert(`Failed to generate intern credentials: ${err?.message || err}`)
     } finally {
@@ -246,17 +250,14 @@ export default function CrmPaymentsPage() {
     }
   }
 
-  const getPaymentWhatsAppMessage = (pay: ApplicationPayment) => {
-    const amount = Number(pay.amount_inr || INTERNSHIP_FEE_INR)
-    const track = pay.program_title || 'DS Softwares Internship'
-    if (pay.status === 'success') {
-      return `Hi ${pay.applicant_name}, your ₹${amount} internship registration payment (UTR: ${pay.utr_number}) for ${track} is VERIFIED (Success). All internship updates, offer letter, and LOR/LOC certificate details will be sent to this registered WhatsApp number only.`
-    }
-    if (pay.status === 'rejected') {
-      return `Hi ${pay.applicant_name}, we could not verify your ₹${amount} payment (UTR: ${pay.utr_number}) for ${track}. Please reply on this WhatsApp number with your UPI payment screenshot so our team can assist.`
-    }
-    return `Hi ${pay.applicant_name}, we have received your ₹${amount} registration fee details (UTR: ${pay.utr_number}) for ${track}. Payment verification is in progress and confirmation will be sent to this WhatsApp number only.`
-  }
+  const getPaymentWhatsAppMessage = (pay: ApplicationPayment) =>
+    buildPaymentStatusWhatsAppMessage({
+      applicantName: pay.applicant_name,
+      amountInr: pay.amount_inr,
+      utrNumber: pay.utr_number,
+      programTitle: pay.program_title,
+      status: pay.status,
+    })
 
   const filteredPayments = payments.filter((p) => {
     const matchesStatus = statusFilter === 'all' || p.status === statusFilter
@@ -300,6 +301,12 @@ export default function CrmPaymentsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/admin/crm/whatsapp-outbox"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20"
+          >
+            <MessageCircle size={14} /> WhatsApp Outbox
+          </Link>
           <button
             type="button"
             onClick={() => setIsQrModalOpen(true)}

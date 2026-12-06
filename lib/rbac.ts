@@ -28,6 +28,7 @@ export type AdminPermission =
   | 'crm:payslips:manage'
   | 'crm:certificates:issue'
   | 'crm:integrations:manage'
+  | 'crm:outbox:manage'
   | 'portal:switch_intern'
 
 export interface RoleMetadata {
@@ -155,6 +156,7 @@ const ROLE_PERMISSIONS: Record<AppRole, AdminPermission[]> = {
     'crm:payslips:manage',
     'crm:certificates:issue',
     'crm:integrations:manage',
+    'crm:outbox:manage',
     'portal:switch_intern',
   ],
   manager: [
@@ -177,6 +179,7 @@ const ROLE_PERMISSIONS: Record<AppRole, AdminPermission[]> = {
     'crm:leaves:approve',
     'crm:payslips:manage',
     'crm:certificates:issue',
+    'crm:outbox:manage',
     'portal:switch_intern',
   ],
   batch_leader: [
@@ -213,6 +216,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, string[]> = {
     '/admin/settings',
     '/admin/crm/applications',
     '/admin/crm/payments',
+    '/admin/crm/whatsapp-outbox',
     '/admin/crm/batches',
     '/admin/crm/tasks',
     '/admin/crm/leaderboard',
@@ -231,6 +235,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, string[]> = {
     '/admin/contacts',
     '/admin/crm/applications',
     '/admin/crm/payments',
+    '/admin/crm/whatsapp-outbox',
     '/admin/crm/batches',
     '/admin/crm/tasks',
     '/admin/crm/leaderboard',
@@ -325,6 +330,7 @@ export function getRequiredRolesLabel(pathname: string): string {
     cleanPath.startsWith('/admin/contacts') ||
     cleanPath.startsWith('/admin/crm/applications') ||
     cleanPath.startsWith('/admin/crm/payments') ||
+    cleanPath.startsWith('/admin/crm/whatsapp-outbox') ||
     cleanPath.startsWith('/admin/crm/leaves') ||
     cleanPath.startsWith('/admin/crm/payslips') ||
     cleanPath.startsWith('/admin/crm/certificates')

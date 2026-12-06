@@ -36,7 +36,9 @@ import {
   ApplicationStatus,
   ProvisionedInternCredentials,
   adminResetInternCredentials,
+  buildOfferLetterWhatsAppMessage,
   buildWhatsAppUrl,
+  getPublicSiteUrl,
   fetchSignedResumeUrl,
   screenApplicationWithAI,
   generateOfferLetter,
@@ -55,7 +57,7 @@ const statusColors: Record<ApplicationStatus, { bg: string; text: string; border
 }
 
 export default function CrmApplicationsPage() {
-  const { adminRole, adminName } = useAdmin()
+  const { adminRole, adminName, refreshPendingWhatsApp } = useAdmin()
   const [applications, setApplications] = useState<Application[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
@@ -191,13 +193,14 @@ export default function CrmApplicationsPage() {
         durationMonths: Number(offerForm.durationMonths),
       })
 
-      const origin = typeof window !== 'undefined' ? window.location.origin : ''
+      const origin = getPublicSiteUrl(typeof window !== 'undefined' ? window.location.origin : undefined)
       const url = `${origin}/offer/${offer.id}`
 
       setCreatedOffer({ id: offer.id, url })
       setApplications((prev) =>
         prev.map((a) => (a.id === offerModalApp.id ? { ...a, status: 'offer' } : a))
       )
+      refreshPendingWhatsApp().catch(() => {})
     } catch (err: any) {
       alert(`Failed to generate offer letter: ${err.message}`)
     } finally {
@@ -229,6 +232,7 @@ export default function CrmApplicationsPage() {
         )
       )
       setCredsModal({ applicantName: app.applicant_name, credentials })
+      refreshPendingWhatsApp().catch(() => {})
     } catch (err: any) {
       alert(`Failed to generate intern credentials: ${err?.message || err}`)
     } finally {
@@ -259,6 +263,7 @@ export default function CrmApplicationsPage() {
             : a
         )
       )
+      refreshPendingWhatsApp().catch(() => {})
     } catch (err: any) {
       alert(`Payment verification error: ${err.message || err}`)
     } finally {
@@ -307,7 +312,11 @@ export default function CrmApplicationsPage() {
     const track = app.programs?.title || 'Internship'
     return buildWhatsAppUrl(
       app.phone,
-      `Hi ${app.applicant_name}, congratulations! Your official Offer Letter for ${track} at DS Softwares Agency is ready. Open & accept your offer here: ${offerUrl}`
+      buildOfferLetterWhatsAppMessage({
+        applicantName: app.applicant_name,
+        roleTitle: track,
+        offerUrl,
+      })
     )
   }
 
@@ -350,6 +359,13 @@ export default function CrmApplicationsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href="/admin/crm/whatsapp-outbox"
+            className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-300 transition-all hover:bg-emerald-500/20"
+          >
+            <MessageCircle size={14} />
+            <span>WhatsApp Outbox</span>
+          </Link>
           <Link
             href="/admin/crm/payments"
             className="flex items-center gap-1.5 rounded-xl border border-[#7727ff]/40 bg-[#7727ff]/15 px-3.5 py-2 text-xs font-bold text-[#c8b4ff] transition-all hover:bg-[#7727ff]/25"

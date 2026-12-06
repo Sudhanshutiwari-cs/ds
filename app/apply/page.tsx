@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useId, useState } from 'react'
+import { BrandLogo } from '@/components/BrandLogo'
 import {
   ArrowLeft,
   Award,
@@ -33,26 +34,10 @@ import {
   crmSupabase,
   fetchActivePaymentQrCode,
   fetchPrograms,
+  parseProgramDetails,
   provisionInternCredentialsForApplication,
   submitApplication,
 } from '@/lib/crm-supabase'
-
-function parseProgramDetails(description: string | null) {
-  if (!description) {
-    return { eligibility: 'All courses', summary: '' }
-  }
-  const match = description.match(/^Open to:\s*([^•]+?)\s*•\s*(.+)$/i)
-  if (match) {
-    return {
-      eligibility: match[1].trim(),
-      summary: match[2].trim(),
-    }
-  }
-  return {
-    eligibility: 'Engineering & Tech',
-    summary: description,
-  }
-}
 
 const INTERNSHIP_BENEFITS = [
   {
@@ -131,7 +116,17 @@ export default function ApplyPage() {
         ])
         if (progs && progs.length > 0) {
           setPrograms(progs)
-          setFormData((prev) => ({ ...prev, programId: prev.programId || progs[0].id }))
+          const requestedProgramId =
+            typeof window !== 'undefined'
+              ? new URLSearchParams(window.location.search).get('programId')
+              : null
+          const matchedRequested = requestedProgramId
+            ? progs.find((p) => p.id === requestedProgramId)
+            : null
+          setFormData((prev) => ({
+            ...prev,
+            programId: matchedRequested?.id || prev.programId || progs[0].id,
+          }))
         }
         setActiveQr(qr)
       } catch (err) {
@@ -264,8 +259,8 @@ export default function ApplyPage() {
     <main className="min-h-screen bg-[#050506] font-sans text-[#f7f5ff] selection:bg-[#7727ff]">
       {/* Top Navbar */}
       <header className="mx-auto flex h-20 max-w-5xl items-center justify-between px-4 sm:h-24 sm:px-6">
-        <a href="/" aria-label="DS Softwares home" className="text-xl font-black tracking-[-0.04em] sm:text-2xl">
-          <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+        <a href="/" aria-label="DS Softwares home" className="inline-flex items-center">
+          <BrandLogo size="sm" priority wordmarkClassName="text-xl sm:text-2xl" />
         </a>
         <a
           href="/"

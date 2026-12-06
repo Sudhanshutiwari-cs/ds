@@ -27,6 +27,7 @@ import {
   Users,
   BookOpen,
   Bell,
+  MessageCircle,
   QrCode
 } from 'lucide-react'
 import { useAdmin } from './AdminContext'
@@ -74,6 +75,7 @@ export default function CommandPalette() {
       { name: 'Dashboard', href: '/admin', icon: Sparkles },
       { name: 'Internship Applications', href: '/admin/crm/applications', icon: GraduationCap },
       { name: 'QR Codes & Payments', href: '/admin/crm/payments', icon: QrCode },
+      { name: 'WhatsApp Outbox Queue', href: '/admin/crm/whatsapp-outbox', icon: MessageCircle },
       { name: 'Batches & Squads', href: '/admin/crm/batches', icon: Layers },
       { name: 'Tasks Kanban', href: '/admin/crm/tasks', icon: CheckSquare },
       { name: 'Developer XP & Leaderboard', href: '/admin/crm/leaderboard', icon: Trophy },

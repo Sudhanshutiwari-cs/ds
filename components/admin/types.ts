@@ -33,6 +33,7 @@ import {
   Users,
   BookOpen,
   Bell,
+  MessageCircle,
   QrCode,
 } from 'lucide-react'
 
@@ -138,6 +139,7 @@ export const navigationSections: NavigationSection[] = [
     items: [
       { id: 'crm-applications', label: 'Applications', href: '/admin/crm/applications', icon: GraduationCap },
       { id: 'crm-payments', label: 'QR Codes & Payments', href: '/admin/crm/payments', icon: QrCode },
+      { id: 'crm-whatsapp-outbox', label: 'WhatsApp Outbox', href: '/admin/crm/whatsapp-outbox', icon: MessageCircle },
       { id: 'crm-batches', label: 'Batches & Squads', href: '/admin/crm/batches', icon: Layers },
       { id: 'crm-tasks', label: 'Tasks Kanban', href: '/admin/crm/tasks', icon: CheckSquare },
       { id: 'crm-leaderboard', label: 'XP & Leaderboard', href: '/admin/crm/leaderboard', icon: Trophy },

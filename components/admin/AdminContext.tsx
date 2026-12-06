@@ -9,7 +9,7 @@ import {
   SETTING_KEYS
 } from './types'
 import { VERIFIED_TEST_CREDENTIALS } from '@/lib/crm-mock-data'
-import { crmSupabase, ensureCrmLeadershipAuth } from '@/lib/crm-supabase'
+import { crmSupabase, ensureCrmLeadershipAuth, fetchPendingWhatsAppCount } from '@/lib/crm-supabase'
 import {
   AppRole,
   AdminPermission,
@@ -61,6 +61,8 @@ interface AdminContextType {
   mediaAssets: MediaAsset[]
   siteSettings: SiteSettings | null
   newContactsCount: number
+  pendingWhatsAppCount: number
+  refreshPendingWhatsApp: () => Promise<void>
   loading: boolean
   isRefreshing: boolean
   error: string | null
@@ -121,6 +123,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [faqs, setFAQs] = useState<any[]>([])
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([])
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null)
+  const [pendingWhatsAppCount, setPendingWhatsAppCount] = useState(0)
 
   // Modal states
   const [showModal, setShowModal] = useState(false)
@@ -268,9 +271,20 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     setSidebarOpen(false)
   }
 
+  const refreshPendingWhatsApp = useCallback(async () => {
+    if (!roleHasPermission(adminRole, 'crm:outbox:manage')) {
+      setPendingWhatsAppCount(0)
+      return
+    }
+    const count = await fetchPendingWhatsAppCount(adminRole)
+    setPendingWhatsAppCount(count)
+  }, [adminRole])
+
   const fetchAllData = useCallback(async () => {
     const canManageCms = roleHasPermission(adminRole, 'cms:manage')
     const canViewContacts = roleHasPermission(adminRole, 'contacts:view')
+
+    refreshPendingWhatsApp().catch(() => {})
 
     if (!canManageCms && !canViewContacts) {
       setProjects([])
@@ -553,6 +567,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         mediaAssets,
         siteSettings,
         newContactsCount,
+        pendingWhatsAppCount,
+        refreshPendingWhatsApp,
         loading,
         isRefreshing,
         error,

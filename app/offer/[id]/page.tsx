@@ -18,6 +18,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { fetchOfferLetterById, acceptOfferLetter, OfferLetter } from '@/lib/crm-supabase'
+import { BrandLogo } from '@/components/BrandLogo'
 
 export default function CandidateOfferLetterPage() {
   const params = useParams()
@@ -71,8 +72,8 @@ export default function CandidateOfferLetterPage() {
     <main className="min-h-screen bg-[#050506] font-sans text-white flex flex-col justify-between selection:bg-[#7727ff] py-6 px-4 sm:px-6">
       {/* Top Navbar */}
       <header className="mx-auto flex h-16 w-full max-w-4xl items-center justify-between border-b border-[#211d2b] pb-4">
-        <Link href="/" className="text-lg font-black tracking-[-0.04em]">
-          <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+        <Link href="/" aria-label="DS Softwares home" className="inline-flex items-center">
+          <BrandLogo size="sm" priority />
         </Link>
         <span className="flex items-center gap-1.5 rounded-full border border-[#7727ff]/40 bg-[#7727ff]/15 px-3 py-1 text-xs font-bold text-[#c8b4ff]">
           Official Internship Offer
@@ -128,9 +129,7 @@ export default function CandidateOfferLetterPage() {
               {/* Letterhead */}
               <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pb-6 border-b border-[#211d2b]">
                 <div>
-                  <div className="text-2xl font-black tracking-tight text-white">
-                    <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
-                  </div>
+                  <BrandLogo size="md" wordmarkClassName="text-2xl" />
                   <p className="text-[11px] text-[#8e8a99] mt-0.5">Engineering & Product Development Agency</p>
                   <p className="text-[11px] text-[#8e8a99]">www.dssoftwares.in &middot; hello@dssoftwares.in</p>
                 </div>

@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandLogo } from '@/components/BrandLogo'
 import {
   ArrowLeft,
   ArrowRight,
@@ -372,8 +373,8 @@ export default function ServicesPage() {
     <main className="min-h-screen overflow-hidden bg-[#050506] font-sans text-[#f7f5ff] selection:bg-[#7727ff] selection:text-[#f7f5ff]">
       {/* Header */}
       <header className="mx-auto flex h-20 max-w-6xl items-center justify-between px-4 sm:h-24 sm:px-6 lg:px-8">
-        <a href="/" aria-label="DS Softwares home" className="text-xl font-black tracking-[-0.04em] sm:text-2xl">
-          <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+        <a href="/" aria-label="DS Softwares home">
+          <BrandLogo size="sm" priority />
         </a>
 
         <nav aria-label="Primary navigation" className="hidden items-center gap-8 text-sm font-medium text-[#aaa6b5] md:flex">
@@ -824,8 +825,8 @@ export default function ServicesPage() {
         <div className="mx-auto max-w-6xl">
           <div className="flex flex-col justify-between gap-8 border-b border-[#211d27] pb-10 sm:gap-10 sm:pb-12 lg:flex-row lg:items-end">
             <div className="max-w-xl">
-              <a href="/" aria-label="DS Softwares home" className="text-2xl font-black tracking-[-0.04em]">
-                <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+              <a href="/" aria-label="DS Softwares home" className="inline-flex">
+                <BrandLogo size="md" />
               </a>
               <h2 className="mt-5 text-balance text-2xl font-black tracking-tight min-[380px]:text-3xl sm:mt-6 sm:text-4xl">
                 Digital work that earns attention and drives growth.

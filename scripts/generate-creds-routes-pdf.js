@@ -204,7 +204,7 @@ doc.addPage()
 doc.rect(38, 30, 519, 4).fill(PRIMARY)
 
 doc.fontSize(14).font('Helvetica-Bold').fillColor(DARK).text('4. Complete Admin CRM Route Directory (13 Hubs)', 38, 40)
-doc.fontSize(8).font('Helvetica').fillColor(TEXT_MUTED).text('Access via http://localhost:3000/admin/crm/* or press Cmd/Ctrl + K for Command Palette.', 38, 56)
+doc.fontSize(8).font('Helvetica').fillColor(TEXT_MUTED).text('Access via https://dssoftwares.in/admin/crm/* or press Cmd/Ctrl + K for Command Palette.', 38, 56)
 doc.rect(38, 66, 519, 1).fill(BORDER)
 
 const allRoutes = [
@@ -254,19 +254,19 @@ const pubRoutes = [
   {
     path: '/apply',
     name: 'Candidate Application Portal',
-    url: 'http://localhost:3000/apply',
+    url: 'https://dssoftwares.in/apply',
     desc: 'Public application form with resume file upload, program dropdown, and automatic ATS pipeline insertion.'
   },
   {
     path: '/offer/[id]',
     name: 'Interactive Cryptographic Offer Letter',
-    url: 'http://localhost:3000/offer/00000000-0000-0000-0000-000000000001',
+    url: 'https://dssoftwares.in/offer/00000000-0000-0000-0000-000000000001',
     desc: 'Live candidate offer for Aarav Sharma featuring digital signature pad, stipend terms, and acceptance confirmation.'
   },
   {
     path: '/verify/[id]',
     name: 'Accreditation & Certificate Verification',
-    url: 'http://localhost:3000/verify/DS-2026-CERT-001',
+    url: 'https://dssoftwares.in/verify/DS-2026-CERT-001',
     desc: 'Public verification engine showing Aarav Sharma’s validated certificate, issuance timestamp, and grade badge.'
   }
 ]
@@ -294,7 +294,7 @@ doc.addPage()
 doc.rect(38, 30, 519, 4).fill(PRIMARY)
 
 doc.fontSize(14).font('Helvetica-Bold').fillColor(DARK).text('6. Intern Workspace Guide (/portal) — 9 Interactive Tabs', 38, 40)
-doc.fontSize(8).font('Helvetica').fillColor(TEXT_MUTED).text('Main Intern Portal URL: http://localhost:3000/portal (Switch accounts via top-right dropdown)', 38, 56)
+doc.fontSize(8).font('Helvetica').fillColor(TEXT_MUTED).text('Main Intern Portal URL: https://dssoftwares.in/portal (Switch accounts via top-right dropdown)', 38, 56)
 doc.rect(38, 66, 519, 1).fill(BORDER)
 
 const portalTabs = [
@@ -323,9 +323,9 @@ doc.fontSize(10).font('Helvetica-Bold').fillColor(DARK).text('7. Quick Start Tes
 doc.rect(38, ptY + 20, 519, 1).fill(BORDER)
 
 const steps = [
-  { step: 'Step 1: Start Next.js App', instr: 'Run `npm run dev` in the terminal to launch http://localhost:3000.' },
+  { step: 'Step 1: Start Next.js Production App', instr: 'Run `npm run build && npm run start` in production (https://dssoftwares.in).' },
   { step: 'Step 2: Sign In as Admin', instr: 'Use `admin@dssoftwares.com` with password `AdminPass2026!` for complete administrative access.' },
-  { step: 'Step 3: Test Intern Portal', instr: 'Navigate to http://localhost:3000/portal. Use the top-right persona selector to switch to Aarav Sharma, Priya Patel, or Rohan Verma.' },
+  { step: 'Step 3: Test Intern Portal', instr: 'Navigate to https://dssoftwares.in/portal with the Mobile Login ID & Password sent via WhatsApp.' },
   { step: 'Step 4: Test Interactive Flows', instr: 'Award XP at `/admin/crm/leaderboard`, submit code review at `/admin/crm/reviews`, and book office hours at `/portal` tab 5.' }
 ]
 

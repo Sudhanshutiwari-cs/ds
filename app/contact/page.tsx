@@ -3,6 +3,7 @@
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, Loader2, Mail, MapPin, Phone } from 'lucide-react'
 import { FormEvent, useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
+import { BrandLogo } from '@/components/BrandLogo'
 
 // Initialize Supabase client
 const supabase = createClient(
@@ -220,8 +221,8 @@ export default function ContactPage() {
   return (
     <main className="min-h-screen w-full overflow-x-hidden bg-[#050506] font-sans text-[#f7f5ff] selection:bg-[#7727ff]">
       <header className="mx-auto flex h-16 sm:h-20 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <a href="/" aria-label="DS Softwares home" className="text-xl font-black tracking-[-0.04em] sm:text-2xl">
-          <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+        <a href="/" aria-label="DS Softwares home" className="inline-flex items-center">
+          <BrandLogo size="sm" priority wordmarkClassName="text-xl sm:text-2xl" />
         </a>
         <a href="/" className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#aaa6b5] transition-colors hover:text-[#f7f5ff] py-2 px-1">
           <ArrowLeft size={16} /> Back home
@@ -485,7 +486,7 @@ export default function ContactPage() {
           <div className="mx-auto max-w-6xl">
             <div className="flex flex-col justify-between gap-8 border-b border-[#211d27] pb-10 sm:gap-10 sm:pb-12 lg:flex-row lg:items-end">
               <div className="max-w-xl">
-                <a href="/" aria-label="DS Softwares home" className="text-2xl font-black tracking-[-0.04em]"><span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span></a>
+                <a href="/" aria-label="DS Softwares home" className="inline-flex items-center"><BrandLogo size="md" wordmarkClassName="text-2xl" /></a>
                 <h2 className="mt-5 text-balance text-2xl font-black tracking-tight min-[380px]:text-3xl sm:mt-6 sm:text-4xl">Digital work that earns attention and drives growth.</h2>
                 <p className="mt-4 max-w-lg text-sm leading-relaxed text-[#aaa6b5]">Strategy, design, development, social media, and long-term support—all from one accountable team.</p>
               </div>

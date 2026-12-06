@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { ArrowLeft, Info } from 'lucide-react'
+import { BrandLogo } from '@/components/BrandLogo'
 
 export const metadata: Metadata = {
   title: 'Privacy Policy',
@@ -49,7 +50,7 @@ export default function PrivacyPolicyPage() {
   return (
     <main className="min-h-screen bg-[#050506] px-4 pb-16 font-sans text-[#f7f5ff] selection:bg-[#7727ff] sm:px-6 sm:pb-24">
       <header className="mx-auto flex h-20 max-w-4xl items-center justify-between sm:h-24">
-        <a href="/" aria-label="DS Softwares home" className="text-xl font-black tracking-[-0.04em] sm:text-2xl"><span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span></a>
+        <a href="/" aria-label="DS Softwares home" className="inline-flex items-center"><BrandLogo size="sm" priority wordmarkClassName="text-xl sm:text-2xl" /></a>
         <a href="/" className="inline-flex items-center gap-2 text-sm font-bold text-[#aaa6b5] hover:text-[#f7f5ff]"><ArrowLeft size={17} /> Back home</a>
       </header>
       <article className="mx-auto max-w-4xl pt-10 sm:pt-16">
@@ -66,7 +67,7 @@ export default function PrivacyPolicyPage() {
           <div className="mx-auto max-w-6xl">
             <div className="flex flex-col justify-between gap-8 border-b border-[#211d27] pb-10 sm:gap-10 sm:pb-12 lg:flex-row lg:items-end">
               <div className="max-w-xl">
-                <a href="/" aria-label="DS Softwares home" className="text-2xl font-black tracking-[-0.04em]"><span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span></a>
+                <a href="/" aria-label="DS Softwares home" className="inline-flex items-center"><BrandLogo size="md" wordmarkClassName="text-2xl" /></a>
                 <h2 className="mt-5 text-balance text-2xl font-black tracking-tight min-[380px]:text-3xl sm:mt-6 sm:text-4xl">Digital work that earns attention and drives growth.</h2>
                 <p className="mt-4 max-w-lg text-sm leading-relaxed text-[#aaa6b5]">Strategy, design, development, social media, and long-term support—all from one accountable team.</p>
               </div>

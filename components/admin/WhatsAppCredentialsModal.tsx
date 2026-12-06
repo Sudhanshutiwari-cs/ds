@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react'
 import { Check, Copy, KeyRound, MessageCircle, X } from 'lucide-react'
-import type { ProvisionedInternCredentials } from '@/lib/crm-supabase'
+import { markWhatsAppOutboxStatus, type ProvisionedInternCredentials } from '@/lib/crm-supabase'
+import { useAdmin } from './AdminContext'
 
 interface WhatsAppCredentialsModalProps {
   applicantName: string
@@ -18,6 +19,7 @@ export function WhatsAppCredentialsModal({
   credentials,
   onClose,
 }: WhatsAppCredentialsModalProps) {
+  const { adminName, adminRole, refreshPendingWhatsApp } = useAdmin()
   const [copiedField, setCopiedField] = useState<'id' | 'password' | null>(null)
 
   if (!credentials) return null
@@ -99,6 +101,13 @@ export function WhatsAppCredentialsModal({
               href={credentials.whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => {
+                if (credentials.outboxId) {
+                  markWhatsAppOutboxStatus(credentials.outboxId, 'sent', adminName, adminRole)
+                    .then(() => refreshPendingWhatsApp())
+                    .catch(() => {})
+                }
+              }}
               className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-500"
             >
               <MessageCircle size={14} /> Send ID &amp; Password on WhatsApp

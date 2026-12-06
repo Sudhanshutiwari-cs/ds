@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandLogo } from '@/components/BrandLogo'
 import {
   ArrowLeft,
   ArrowRight,
@@ -285,8 +286,8 @@ export default function ProjectsPage() {
 
       {/* Header */}
       <header className="fixed inset-x-0 top-0 z-50 mx-auto flex h-20 max-w-6xl items-center justify-between px-4 sm:h-24 sm:px-6 lg:px-8 bg-[#050506]/80 backdrop-blur-xl border-b border-[#211d27]">
-        <a href="/" aria-label="DS Softwares home" className="text-xl font-black tracking-[-0.04em] sm:text-2xl">
-          <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+        <a href="/" aria-label="DS Softwares home">
+          <BrandLogo size="sm" priority />
         </a>
         <nav aria-label="Primary navigation" className="hidden items-center gap-9 text-sm font-medium text-[#aaa6b5] md:flex">
           <a className="transition-colors hover:text-[#f7f5ff]" href="/">Home</a>
@@ -498,7 +499,7 @@ export default function ProjectsPage() {
           <div className="mx-auto max-w-6xl">
             <div className="flex flex-col justify-between gap-8 border-b border-[#211d27] pb-10 sm:gap-10 sm:pb-12 lg:flex-row lg:items-end">
               <div className="max-w-xl">
-                <a href="/" aria-label="DS Softwares home" className="text-2xl font-black tracking-[-0.04em]"><span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span></a>
+                <a href="/" aria-label="DS Softwares home" className="inline-flex"><BrandLogo size="md" /></a>
                 <h2 className="mt-5 text-balance text-2xl font-black tracking-tight min-[380px]:text-3xl sm:mt-6 sm:text-4xl">Digital work that earns attention and drives growth.</h2>
                 <p className="mt-4 max-w-lg text-sm leading-relaxed text-[#aaa6b5]">Strategy, design, development, social media, and long-term support—all from one accountable team.</p>
               </div>

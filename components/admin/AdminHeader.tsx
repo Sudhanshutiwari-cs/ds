@@ -56,6 +56,7 @@ export default function AdminHeader() {
     if (path.startsWith('/admin/settings')) return 'Site Settings'
     if (path.startsWith('/admin/crm/applications')) return 'Internship Applications'
     if (path.startsWith('/admin/crm/payments')) return 'QR Codes & Payments'
+    if (path.startsWith('/admin/crm/whatsapp-outbox')) return 'WhatsApp Outbox Queue'
     if (path.startsWith('/admin/crm/batches')) return 'Batches & Squads'
     if (path.startsWith('/admin/crm/tasks')) return 'Tasks Kanban Board'
     if (path.startsWith('/admin/crm/leaderboard')) return 'Developer XP & Leaderboard'

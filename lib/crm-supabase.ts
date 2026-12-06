@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { normalizePhoneDigits, buildWhatsAppUrl } from './phone'
+import { getPublicSiteUrl } from './site-url'
 import {
   VERIFIED_TEST_CREDENTIALS,
   MOCK_PROGRAMS,
@@ -28,7 +29,28 @@ import {
 
 export const INTERNSHIP_FEE_INR = 100
 
+export function parseProgramDetails(description: string | null): {
+  eligibility: string
+  summary: string
+} {
+  if (!description) {
+    return { eligibility: 'All courses', summary: '' }
+  }
+  const match = description.match(/^Open to:\s*([^•]+?)\s*•\s*(.+)$/i)
+  if (match) {
+    return {
+      eligibility: match[1].trim(),
+      summary: match[2].trim(),
+    }
+  }
+  return {
+    eligibility: 'Engineering & Tech',
+    summary: description,
+  }
+}
+
 export { normalizePhoneDigits, buildWhatsAppUrl }
+export { getPublicSiteUrl, PRODUCTION_SITE_URL } from './site-url'
 
 export {
   VERIFIED_TEST_CREDENTIALS,
@@ -1476,6 +1498,30 @@ export async function issueCertificate(data: {
     .single()
 
   if (error) throw error
+
+  // Auto-queue WhatsApp Outbox dispatch if intern phone exists
+  try {
+    const internPhone = (cert as any)?.interns?.phone
+    if (internPhone) {
+      const origin = getPublicSiteUrl(typeof window !== 'undefined' ? window.location.origin : undefined)
+      const verifyUrl = `${origin}/verify/${cert.verification_code}`
+      await queueWhatsAppOutboxItem({
+        recipientName: (cert as any)?.interns?.full_name || 'Intern',
+        phone: internPhone,
+        eventType: 'certificate_issued',
+        messageText: buildCertificateWhatsAppMessage({
+          fullName: (cert as any)?.interns?.full_name || 'Intern',
+          title: cert.title,
+          certificateNumber: cert.certificate_number,
+          verifyUrl,
+        }),
+        referenceLabel: `${cert.certificate_number} • ${cert.title}`,
+      })
+    }
+  } catch (queueErr) {
+    console.warn('WhatsApp certificate outbox queue notice:', queueErr)
+  }
+
   return cert
 }
 
@@ -1886,6 +1932,37 @@ export async function generateOfferLetter(data: {
       .from('applications')
       .update({ status: 'offer' })
       .eq('id', data.applicationId)
+  }
+
+  // Auto-queue WhatsApp Outbox dispatch for candidate offer portal link
+  try {
+    let targetPhone = data.phone || ''
+    if (!targetPhone && data.applicationId) {
+      const { data: appRow } = await crmSupabase
+        .from('applications')
+        .select('phone')
+        .eq('id', data.applicationId)
+        .maybeSingle()
+      targetPhone = appRow?.phone || ''
+    }
+    if (targetPhone) {
+      const origin = getPublicSiteUrl(typeof window !== 'undefined' ? window.location.origin : undefined)
+      const offerUrl = `${origin}/offer/${offer.id}`
+      await queueWhatsAppOutboxItem({
+        recipientName: data.applicantName,
+        phone: targetPhone,
+        eventType: 'offer_issued',
+        messageText: buildOfferLetterWhatsAppMessage({
+          applicantName: data.applicantName,
+          roleTitle: offer.role_title || data.roleTitle || 'Internship',
+          offerUrl,
+        }),
+        applicationId: data.applicationId || null,
+        referenceLabel: offer.role_title || data.roleTitle || 'Offer Letter',
+      })
+    }
+  } catch (queueErr) {
+    console.warn('WhatsApp offer outbox queue notice:', queueErr)
   }
 
   return offer
@@ -2803,6 +2880,54 @@ export async function verifyApplicationPayment(
 
   if (appErr) throw appErr
 
+  // Auto-queue payment verification WhatsApp update for Admin Outbox dispatch
+  if (params.status === 'success' || params.status === 'rejected') {
+    try {
+      let phone = (updatedPayment as any)?.applicant_phone as string | undefined | null
+      let applicantName = (updatedPayment as any)?.applicant_name as string | undefined
+      let programTitle = (updatedPayment as any)?.program_title as string | undefined | null
+      let utrNumber = (updatedPayment as any)?.utr_number as string | undefined
+      let amountInr = Number((updatedPayment as any)?.amount_inr || INTERNSHIP_FEE_INR)
+
+      if (!phone || !applicantName || !utrNumber) {
+        const { data: appRow } = await crmSupabase
+          .from('applications')
+          .select('applicant_name, phone, payment_utr, payment_amount, programs(title)')
+          .eq('id', params.applicationId)
+          .maybeSingle()
+        if (appRow) {
+          phone = phone || appRow.phone
+          applicantName = applicantName || appRow.applicant_name
+          utrNumber = utrNumber || appRow.payment_utr || 'N/A'
+          amountInr = Number(appRow.payment_amount || INTERNSHIP_FEE_INR)
+          programTitle = programTitle || (appRow as any).programs?.title || null
+        }
+      }
+
+      if (phone) {
+        await queueWhatsAppOutboxItem(
+          {
+            recipientName: applicantName || 'Candidate',
+            phone,
+            eventType: params.status === 'success' ? 'payment_success' : 'payment_rejected',
+            messageText: buildPaymentStatusWhatsAppMessage({
+              applicantName: applicantName || 'Candidate',
+              amountInr,
+              utrNumber: utrNumber || 'N/A',
+              programTitle,
+              status: params.status,
+            }),
+            applicationId: params.applicationId,
+            referenceLabel: `${programTitle || 'Internship'} • UTR ${utrNumber || 'N/A'}`,
+          },
+          role
+        )
+      }
+    } catch (queueErr) {
+      console.warn('WhatsApp payment outbox queue notice:', queueErr)
+    }
+  }
+
   return updatedPayment as ApplicationPayment | null
 }
 
@@ -2819,6 +2944,7 @@ export interface ProvisionedInternCredentials {
   whatsappMessage: string
   deliveryMode: 'api_sent' | 'wa_link'
   apiError?: string | null
+  outboxId?: string | null
 }
 
 export async function provisionInternCredentialsForApplication(input: {
@@ -2866,5 +2992,169 @@ export async function adminResetInternCredentials(
     throw new Error(payload?.error || 'Failed to generate intern credentials.')
   }
   return payload as ProvisionedInternCredentials
+}
+
+/* ==========================================================================
+   FEATURE 14: ADMIN WHATSAPP OUTBOX QUEUE (ZERO-BAN MANUAL DISPATCH HUB)
+   ========================================================================== */
+
+export type WhatsAppOutboxStatus = 'pending' | 'sent' | 'failed' | 'skipped'
+export type WhatsAppOutboxEvent =
+  | 'credentials_issued'
+  | 'credentials_reset'
+  | 'application_received'
+  | 'payment_verifying'
+  | 'payment_success'
+  | 'payment_rejected'
+  | 'offer_issued'
+  | 'certificate_issued'
+  | 'custom_update'
+
+export interface WhatsAppOutboxItem {
+  id: string
+  recipient_name: string
+  phone: string
+  phone_digits: string
+  event_type: WhatsAppOutboxEvent
+  message_text: string
+  status: WhatsAppOutboxStatus
+  application_id: string | null
+  reference_label: string | null
+  sent_by: string | null
+  sent_at: string | null
+  created_at: string
+}
+
+export function buildPaymentStatusWhatsAppMessage(params: {
+  applicantName: string
+  amountInr?: number | null
+  utrNumber: string
+  programTitle?: string | null
+  status: 'verifying' | 'success' | 'rejected'
+}): string {
+  const amount = Number(params.amountInr || INTERNSHIP_FEE_INR)
+  const track = params.programTitle || 'DS Softwares Internship'
+  if (params.status === 'success') {
+    return `Hi ${params.applicantName}, your ₹${amount} internship registration payment (UTR: ${params.utrNumber}) for ${track} is VERIFIED (Success). All internship updates, offer letter, and LOR/LOC certificate details will be sent to this registered WhatsApp number only.`
+  }
+  if (params.status === 'rejected') {
+    return `Hi ${params.applicantName}, we could not verify your ₹${amount} payment (UTR: ${params.utrNumber}) for ${track}. Please reply on this WhatsApp number with your UPI payment screenshot so our team can assist.`
+  }
+  return `Hi ${params.applicantName}, we have received your ₹${amount} registration fee details (UTR: ${params.utrNumber}) for ${track}. Payment verification is in progress and confirmation will be sent to this WhatsApp number only.`
+}
+
+export function buildOfferLetterWhatsAppMessage(params: {
+  applicantName: string
+  roleTitle: string
+  offerUrl: string
+}): string {
+  return `Hi ${params.applicantName}, congratulations! Your official Offer Letter for ${params.roleTitle} at DS Softwares Agency is ready. Open & accept your offer here: ${params.offerUrl}`
+}
+
+export function buildCertificateWhatsAppMessage(params: {
+  fullName: string
+  title: string
+  certificateNumber: string
+  verifyUrl: string
+}): string {
+  return `Hi ${params.fullName}, your official ${params.title} (${params.certificateNumber}) from DS Softwares Agency is ready! Verify or download it here: ${params.verifyUrl}`
+}
+
+export async function fetchWhatsAppOutbox(
+  statusFilter: WhatsAppOutboxStatus | 'all' = 'all',
+  role?: string
+): Promise<WhatsAppOutboxItem[]> {
+  await ensureCrmLeadershipAuth(role)
+  let query = crmSupabase
+    .from('whatsapp_outbox')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(250)
+
+  if (statusFilter !== 'all') {
+    query = query.eq('status', statusFilter)
+  }
+
+  const { data, error } = await query
+  if (error) throw error
+  return (data || []) as WhatsAppOutboxItem[]
+}
+
+export async function fetchPendingWhatsAppCount(role?: string): Promise<number> {
+  try {
+    await ensureCrmLeadershipAuth(role)
+    const { count, error } = await crmSupabase
+      .from('whatsapp_outbox')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'pending')
+
+    if (error) return 0
+    return count || 0
+  } catch {
+    return 0
+  }
+}
+
+export async function queueWhatsAppOutboxItem(
+  input: {
+    recipientName: string
+    phone: string
+    eventType: WhatsAppOutboxEvent
+    messageText: string
+    applicationId?: string | null
+    referenceLabel?: string | null
+  },
+  role?: string
+): Promise<WhatsAppOutboxItem | null> {
+  const digits = normalizePhoneDigits(input.phone)
+  if (!digits || digits.length < 10) return null
+
+  await ensureCrmLeadershipAuth(role)
+
+  const { data, error } = await crmSupabase
+    .from('whatsapp_outbox')
+    .insert([
+      {
+        recipient_name: input.recipientName.trim() || 'Candidate',
+        phone: input.phone.trim(),
+        phone_digits: digits,
+        event_type: input.eventType,
+        message_text: input.messageText.trim(),
+        status: 'pending',
+        application_id: input.applicationId || null,
+        reference_label: input.referenceLabel || null,
+      },
+    ])
+    .select('*')
+    .single()
+
+  if (error) throw error
+  return data as WhatsAppOutboxItem
+}
+
+export async function markWhatsAppOutboxStatus(
+  id: string,
+  status: WhatsAppOutboxStatus,
+  sentBy?: string,
+  role?: string
+): Promise<WhatsAppOutboxItem | null> {
+  await ensureCrmLeadershipAuth(role)
+
+  const sentAt = status === 'sent' ? new Date().toISOString() : null
+  const actor = status === 'sent' ? sentBy || 'Admin' : null
+
+  const { data, error } = await crmSupabase
+    .from('whatsapp_outbox')
+    .update({
+      status,
+      sent_by: actor,
+      sent_at: sentAt,
+    })
+    .eq('id', id)
+    .select('*')
+    .single()
+
+  if (error) throw error
+  return data as WhatsAppOutboxItem
 }
 

@@ -3,6 +3,7 @@
 import React, { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Award, CheckCircle2, Search, ShieldCheck } from 'lucide-react'
+import { BrandLogo } from '@/components/BrandLogo'
 
 export default function VerifyPortalSearchPage() {
   const router = useRouter()
@@ -20,8 +21,8 @@ export default function VerifyPortalSearchPage() {
       {/* Top Navbar */}
       <header className="border-b border-[#211d2b] bg-[#0c0b0f]/80 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <a href="/" className="text-lg font-black tracking-[-0.04em]">
-            <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+          <a href="/" aria-label="DS Softwares home" className="inline-flex items-center">
+            <BrandLogo size="sm" priority />
           </a>
           <span className="flex items-center gap-1.5 rounded-full border border-green-500/30 bg-green-500/10 px-3 py-1 text-xs font-bold text-green-400">
             <ShieldCheck size={14} /> Official Credential Registry

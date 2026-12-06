@@ -3,6 +3,7 @@ import {
   resetInternCredentialsForApplication,
   verifyAdminJwtFromRequest,
 } from '@/lib/server-crm-db'
+import { getPublicSiteUrl } from '@/lib/site-url'
 
 export async function POST(request: NextRequest) {
   try {
@@ -17,8 +18,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'applicationId is required.' }, { status: 400 })
     }
 
-    const portalOrigin =
-      process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin || 'http://localhost:3000'
+    const portalOrigin = getPublicSiteUrl(request.nextUrl.origin)
 
     const result = await resetInternCredentialsForApplication({
       applicationId,

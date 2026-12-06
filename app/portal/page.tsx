@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { BrandLogo } from '@/components/BrandLogo'
 import {
   AlertCircle,
   AlertTriangle,
@@ -571,8 +572,8 @@ export default function InternPortalPage() {
       <header className="sticky top-0 z-40 border-b border-[#211d2b] bg-[#0c0b0f]/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <a href="/" className="text-lg font-black tracking-[-0.04em]">
-              <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
+            <a href="/" aria-label="DS Softwares home" className="inline-flex items-center">
+              <BrandLogo size="sm" priority />
             </a>
             <span className="rounded-md border border-[#7727ff]/40 bg-[#6417ed]/20 px-2 py-0.5 text-[11px] font-bold text-[#b58cff]">
               Intern Portal
@@ -635,8 +636,8 @@ export default function InternPortalPage() {
           /* No Intern Profile State / Auth Fallback */
           <div className="mx-auto max-w-md py-12">
             <div className="rounded-3xl border border-[#3f3b49] bg-[#111013] p-8 shadow-2xl text-center">
-              <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-[#7727ff]/30 bg-[#7727ff]/15 text-[#a77aff] mb-4">
-                <GraduationCap size={28} />
+              <div className="mx-auto flex justify-center mb-4">
+                <BrandLogo size="lg" showWordmark={false} priority />
               </div>
               <h2 className="text-xl font-bold text-white">Intern Portal Login</h2>
               <p className="mt-1 text-xs text-[#a0a0b0]">
@@ -1941,10 +1942,8 @@ export default function InternPortalPage() {
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
                 <div className="w-full max-w-lg rounded-3xl border border-[#3a3545] bg-[#111015] p-6 sm:p-8 shadow-2xl">
                   <div className="flex items-center justify-between pb-4 border-b border-[#22222d]">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl font-black">
-                        <span className="text-[#7727ff]">DS</span>Softwares<span className="text-[#7727ff]">.</span>
-                      </span>
+                    <div className="flex items-center gap-2.5">
+                      <BrandLogo size="sm" wordmarkClassName="text-lg sm:text-xl" />
                       <span className="rounded-md border border-[#7727ff]/40 bg-[#7727ff]/20 px-2 py-0.5 text-[10px] font-bold text-[#c8b4ff]">
                         Remittance Voucher
                       </span>

@@ -27,10 +27,14 @@ import {
   fetchInterns,
   Certificate,
   Intern,
+  buildCertificateWhatsAppMessage,
   buildWhatsAppUrl,
+  getPublicSiteUrl,
 } from '@/lib/crm-supabase'
+import { useAdmin } from '@/components/admin/AdminContext'
 
 export default function CrmCertificatesPage() {
+  const { refreshPendingWhatsApp } = useAdmin()
   const [certificates, setCertificates] = useState<Certificate[]>([])
   const [interns, setInterns] = useState<Intern[]>([])
   const [loading, setLoading] = useState(true)
@@ -84,7 +88,7 @@ export default function CrmCertificatesPage() {
   }, [])
 
   const handleCopyLink = (codeOrId: string) => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    const origin = getPublicSiteUrl(typeof window !== 'undefined' ? window.location.origin : undefined)
     const url = `${origin}/verify/${codeOrId}`
     navigator.clipboard.writeText(url)
     setCopiedId(codeOrId)
@@ -111,6 +115,7 @@ export default function CrmCertificatesPage() {
 
       setCertificates((prev) => [cert, ...prev])
       setNewlyIssuedCert(cert)
+      refreshPendingWhatsApp().catch(() => {})
     } catch (err: any) {
       alert(`Issuance failed: ${err.message}`)
     } finally {
@@ -373,11 +378,16 @@ export default function CrmCertificatesPage() {
                       <td className="px-5 py-4 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           {cert.interns?.phone && (() => {
-                            const origin = typeof window !== 'undefined' ? window.location.origin : ''
+                            const origin = getPublicSiteUrl(typeof window !== 'undefined' ? window.location.origin : undefined)
                             const verifyUrl = `${origin}/verify/${cert.verification_code}`
                             const waUrl = buildWhatsAppUrl(
                               cert.interns.phone,
-                              `Hi ${cert.interns.full_name || 'Intern'}, your official ${cert.title} (${cert.certificate_number}) from DS Softwares Agency is ready! Verify or download it here: ${verifyUrl}`
+                              buildCertificateWhatsAppMessage({
+                                fullName: cert.interns.full_name || 'Intern',
+                                title: cert.title,
+                                certificateNumber: cert.certificate_number,
+                                verifyUrl,
+                              })
                             )
                             return waUrl ? (
                               <a
@@ -471,7 +481,7 @@ export default function CrmCertificatesPage() {
                     <input
                       type="text"
                       readOnly
-                      value={typeof window !== 'undefined' ? `${window.location.origin}/verify/${newlyIssuedCert.verification_code}` : ''}
+                      value={`${getPublicSiteUrl(typeof window !== 'undefined' ? window.location.origin : undefined)}/verify/${newlyIssuedCert.verification_code}`}
                       className="w-full bg-[#131318] border border-[#2a2a35] rounded-lg px-2.5 py-1.5 text-xs text-purple-300 font-mono"
                     />
                     <button

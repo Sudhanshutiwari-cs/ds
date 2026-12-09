@@ -440,9 +440,6 @@ export default function Page() {
   const description = siteSettings?.description || ''
   const ctaPrimary = siteSettings?.cta_primary || 'Get a Free Consultation'
   const ctaSecondary = siteSettings?.cta_secondary || 'See Our Work'
-  const rating = siteSettings?.rating || '4.9/5'
-  const reviewCount = siteSettings?.review_count || '1,200+'
-  const trustedBy = siteSettings?.trusted_by || []
 
   // Split subheadline for display if needed
   const subheadlineParts = subheadline.split('.')
@@ -462,22 +459,18 @@ export default function Page() {
         @keyframes shimmer { 0% { background-position: 200% center; } 100% { background-position: -200% center; } }
         @keyframes hero-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
         @keyframes button-pulse { 0%, 100% { box-shadow: 0 0 20px #6417ed66; } 50% { box-shadow: 0 0 42px #8b4cffaa; } }
-        @keyframes panel-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
         .hero-halo { translate: -50% 0; transform-origin: center; animation: halo-breathe 4s ease-in-out infinite, halo-drift 7s ease-in-out infinite; background-size: 130% 130%; }
         .hero-copy { animation: hero-float 5s ease-in-out 1.3s infinite; }
         .hero-primary-button { animation: button-pulse 2.5s ease-in-out infinite; }
-        .hero-panel { animation: panel-float 4s ease-in-out 1.5s infinite; }
         .hero-reveal { animation: rise .9s cubic-bezier(.2,.8,.2,1) both; }
-        .hero-panel.hero-reveal { animation: rise .9s cubic-bezier(.2,.8,.2,1) .55s both, panel-float 4s ease-in-out 1.5s infinite; }
         .hero-delay-1 { animation-delay: .12s; }
         .hero-delay-2 { animation-delay: .26s; }
         .hero-delay-3 { animation-delay: .4s; }
-        .hero-delay-4 { animation-delay: .55s; }
         .hero-gradient-text { color: transparent; background: linear-gradient(90deg,#a77aff 0%,#f7f5ff 45%,#7727ff 75%,#a77aff 100%); background-size: 200% auto; background-clip: text; -webkit-background-clip: text; animation: shimmer 5s linear infinite; }
         .deferred-section { content-visibility: auto; contain-intrinsic-size: auto none auto 900px; }
         .visually-hidden:where(:not(:focus-within, :active)) { position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; border: 0 !important; white-space: nowrap !important; }
         :where(a:any-link, button):focus-visible { outline: 2px solid #b58cff; outline-offset: 3px; }
-        @media (prefers-reduced-motion: reduce) { .hero-halo, .hero-copy, .hero-primary-button, .hero-panel, .hero-reveal, .hero-gradient-text { animation: none; } .hero-reveal { opacity: 1; transform: none; } }
+        @media (prefers-reduced-motion: reduce) { .hero-halo, .hero-copy, .hero-primary-button, .hero-reveal, .hero-gradient-text { animation: none; } .hero-reveal { opacity: 1; transform: none; } }
       `}</style>
 
       <a
@@ -536,7 +529,7 @@ export default function Page() {
       </header>
 
       <main id="main-content" tabIndex={-1}>
-      <section id="home" className="relative flex min-h-[820px] flex-col items-center justify-between px-4 pb-10 pt-32 text-center min-[380px]:pt-36 sm:px-6 sm:pb-12 sm:pt-44 lg:min-h-[860px] lg:pb-14 lg:pt-48">
+      <section id="home" className="relative flex min-h-[680px] flex-col items-center justify-center px-4 pb-16 pt-32 text-center min-[380px]:pt-36 sm:px-6 sm:pb-20 sm:pt-40 lg:min-h-[740px] lg:pb-24 lg:pt-44">
         <div aria-hidden="true" className="hero-halo pointer-events-none absolute left-1/2 top-28 h-[500px] w-[760px] rounded-[50%] border-[16px] border-[#efe9ff] bg-[radial-gradient(ellipse_at_center,#6d1fff_0%,#251047_46%,#09080b_70%)] shadow-[0_0_65px_20px_#7727ff,0_0_26px_8px_#f1e9ff] sm:top-32 sm:h-[570px] sm:w-[1000px] sm:border-[20px] lg:top-36 lg:h-[610px] lg:w-[1180px] lg:border-[24px]" />
         <div className="hero-copy relative z-10 max-w-4xl">
           <a
@@ -559,18 +552,6 @@ export default function Page() {
             <a href="#internships" className="rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-7 py-4 text-sm font-bold text-emerald-200 transition-colors hover:border-emerald-400 hover:bg-emerald-500/25">Explore Internships</a>
             <a href="#work" className="rounded-lg border border-[#817b89] bg-[#111013]/70 px-7 py-4 text-sm font-bold transition-colors hover:border-[#f7f5ff]">{ctaSecondary}</a>
           </div>
-        </div>
-        <div className="hero-panel hero-reveal hero-delay-4 relative z-20 mt-14 grid w-full max-w-5xl grid-cols-2 items-center gap-4 rounded-2xl border border-[#716d78] bg-[#111013]/95 px-4 py-5 text-left shadow-2xl sm:mt-16 sm:grid-cols-4 sm:gap-6 sm:px-7 sm:py-6 lg:grid-cols-5">
-          <div className="col-span-2 flex items-center gap-5 border-[#5b5662] lg:col-span-1 lg:border-r">
-            <div>
-              <div className="flex text-[#f6ce46]">{[1,2,3,4,5].map(n => <Star key={n} size={11} fill="currentColor" />)}</div>
-              <p className="mt-1 text-xs text-[#aaa6b5]">Rated {rating} by</p>
-              <strong className="text-3xl">{reviewCount}</strong>
-            </div>
-          </div>
-          {trustedBy.map((name: string) => (
-            <div key={name} className="flex items-center gap-2 text-lg font-bold text-[#d7d3de]">{name}</div>
-          ))}
         </div>
       </section>
 

@@ -1,5 +1,6 @@
 import React from 'react'
 import type { Certificate } from '@/lib/crm-supabase'
+import { AuthorizedSignature } from './AuthorizedSignature'
 
 interface CertificateCardProps {
   cert: Certificate
@@ -311,17 +312,24 @@ export function CertificateCard({ cert, id, className = '' }: CertificateCardPro
         </div>
 
         {/* Bottom Signatures & Date Row */}
-        <div className="mx-auto mt-10 flex w-full max-w-2xl flex-wrap items-end justify-between gap-6 sm:mt-12">
-          <div className="min-w-[140px] flex-1 border-t-[1.5px] border-[#0c2d83] pt-2 text-center sm:max-w-[200px]">
-            <p className="text-xs font-extrabold text-[#0c2d83]">Date of Issue</p>
-            <p className="mt-0.5 text-xs font-medium tabular-nums text-[#0b2360]">
-              {issueDateText}
-            </p>
+        <div className="mx-auto mt-6 flex w-full max-w-2xl flex-wrap items-end justify-between gap-6 sm:mt-8">
+          <div className="min-w-[140px] flex-1 pt-2 text-center sm:max-w-[200px]">
+            <div className="border-t-[1.5px] border-[#0c2d83] pt-2">
+              <p className="text-xs font-extrabold text-[#0c2d83]">Date of Issue</p>
+              <p className="mt-0.5 text-xs font-medium tabular-nums text-[#0b2360]">
+                {issueDateText}
+              </p>
+            </div>
           </div>
 
-          <div className="min-w-[140px] flex-1 border-t-[1.5px] border-[#0c2d83] pt-2 text-center sm:max-w-[200px]">
-            <p className="text-xs font-extrabold text-[#0c2d83]">Authorized Signatory</p>
-            <p className="mt-0.5 text-xs font-medium text-[#0b2360]">DS Softwares</p>
+          <div className="min-w-[140px] flex-1 text-center sm:max-w-[200px]">
+            <div className="flex justify-center">
+              <AuthorizedSignature imgClassName="h-12 sm:h-14 w-auto -mb-1" />
+            </div>
+            <div className="border-t-[1.5px] border-[#0c2d83] pt-2">
+              <p className="text-xs font-extrabold text-[#0c2d83]">Authorized Signatory</p>
+              <p className="mt-0.5 text-xs font-medium text-[#0b2360]">DS Softwares</p>
+            </div>
           </div>
         </div>
 

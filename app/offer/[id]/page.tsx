@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { fetchOfferLetterById, acceptOfferLetter, OfferLetter } from '@/lib/crm-supabase'
 import { BrandLogo } from '@/components/BrandLogo'
+import { AuthorizedSignature } from '@/components/AuthorizedSignature'
 
 export default function CandidateOfferLetterPage() {
   const params = useParams()
@@ -194,6 +195,15 @@ export default function CandidateOfferLetterPage() {
                     <strong className="text-white">Accreditation:</strong> Upon successful tenure, you will receive an official verifiable digital credential and letter of recommendation.
                   </li>
                 </ul>
+              </div>
+
+              {/* Official Agency Signatory */}
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-4">
+                <div className="space-y-1.5">
+                  <AuthorizedSignature variant="badge" imgClassName="h-10 w-auto" />
+                  <p className="text-xs font-bold text-white">Authorized Signatory</p>
+                  <p className="text-[11px] text-[#8e8a99]">DS Softwares Agency &bull; MSME Registered</p>
+                </div>
               </div>
 
               {/* Signatures & Acceptance Box */}

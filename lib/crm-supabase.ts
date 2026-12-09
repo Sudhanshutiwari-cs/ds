@@ -1102,8 +1102,19 @@ export async function fetchInternPortalData(userId: string) {
       .from('certificates')
       .select(`
         *,
-        programs (
-          title
+        interns (
+          user_id,
+          full_name,
+          phone,
+          joined_at,
+          batches (
+            name,
+            start_date,
+            end_date,
+            programs (
+              title
+            )
+          )
         )
       `)
       .eq('intern_id', userId)
@@ -1381,6 +1392,7 @@ export interface Certificate {
   title: string
   track: string
   grade: string
+  start_date?: string | null
   issue_date: string
   completion_date: string | null
   verification_code: string
@@ -1395,8 +1407,11 @@ export interface Certificate {
     user_id: string
     full_name: string
     phone?: string | null
+    joined_at?: string | null
     batches?: {
       name: string
+      start_date?: string | null
+      end_date?: string | null
       programs?: {
         title: string
       }
@@ -1413,8 +1428,11 @@ export async function fetchCertificates() {
         user_id,
         full_name,
         phone,
+        joined_at,
         batches (
           name,
+          start_date,
+          end_date,
           programs (
             title
           )
@@ -1438,8 +1456,11 @@ export async function verifyCertificate(codeOrId: string) {
         user_id,
         full_name,
         phone,
+        joined_at,
         batches (
           name,
+          start_date,
+          end_date,
           programs (
             title
           )
@@ -1463,6 +1484,7 @@ export async function issueCertificate(data: {
   title: string
   track: string
   grade: string
+  startDate?: string
   issueDate?: string
   completionDate?: string
 }) {
@@ -1478,6 +1500,7 @@ export async function issueCertificate(data: {
         title: data.title,
         track: data.track,
         grade: data.grade,
+        start_date: data.startDate || null,
         issue_date: data.issueDate || new Date().toISOString().substring(0, 10),
         completion_date: data.completionDate || new Date().toISOString().substring(0, 10),
         verification_code: verificationCode,
@@ -1490,8 +1513,11 @@ export async function issueCertificate(data: {
         user_id,
         full_name,
         phone,
+        joined_at,
         batches (
           name,
+          start_date,
+          end_date,
           programs (
             title
           )

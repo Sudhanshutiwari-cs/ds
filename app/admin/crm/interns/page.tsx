@@ -24,6 +24,7 @@ import {
   MessageSquare,
   Phone,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -37,6 +38,7 @@ import {
 } from 'lucide-react'
 import {
   Batch,
+  Certificate,
   InternDossier,
   InternOverviewItem,
   Program,
@@ -58,6 +60,7 @@ import {
 import { useAdmin } from '@/components/admin/AdminContext'
 import { DirectHireInternModal } from '@/components/admin/DirectHireInternModal'
 import { WhatsAppCredentialsModal } from '@/components/admin/WhatsAppCredentialsModal'
+import { CertificatePreviewModal } from '@/components/CertificatePreviewModal'
 
 type DossierTab =
   | 'overview'
@@ -138,10 +141,13 @@ export default function AdminInternDirectoryPage() {
   // Quick Issue Certificate inside Dossier
   const [showQuickCert, setShowQuickCert] = useState(false)
   const [issuingCert, setIssuingCert] = useState(false)
+  const [previewCert, setPreviewCert] = useState<Certificate | null>(null)
   const [certForm, setCertForm] = useState({
     title: 'Letter of Completion (LOC)',
     track: 'Full Stack Engineering',
     grade: 'A+',
+    startDate: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10),
+    completionDate: new Date().toISOString().substring(0, 10),
   })
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
@@ -197,10 +203,17 @@ export default function AdminInternDirectoryPage() {
         durationMonths: '3',
         startDate: new Date().toISOString().substring(0, 10),
       })
+      const defaultStart = (
+        data.profile.batch_start_date ||
+        data.profile.joined_at ||
+        new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()
+      ).split('T')[0]
       setCertForm({
         title: 'Letter of Completion (LOC)',
         track: trackName,
         grade: 'A+',
+        startDate: defaultStart,
+        completionDate: new Date().toISOString().substring(0, 10),
       })
     } catch (err: any) {
       setDossierError(err?.message || 'Failed to load intern details.')
@@ -297,6 +310,8 @@ export default function AdminInternDirectoryPage() {
         title: certForm.title,
         track: certForm.track.trim() || 'Full Stack Engineering',
         grade: certForm.grade,
+        startDate: certForm.startDate,
+        completionDate: certForm.completionDate,
       })
       setShowQuickCert(false)
       refreshPendingWhatsApp().catch(() => {})
@@ -1485,6 +1500,28 @@ export default function AdminInternDirectoryPage() {
                                 </select>
                               </div>
                             </div>
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                              <div>
+                                <label className="mb-1 block text-[11px] text-[#a0a0b0]">Internship Start Date</label>
+                                <input
+                                  type="date"
+                                  required
+                                  value={certForm.startDate}
+                                  onChange={(e) => setCertForm({ ...certForm, startDate: e.target.value })}
+                                  className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3 py-2 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-[11px] text-[#a0a0b0]">Completion Date</label>
+                                <input
+                                  type="date"
+                                  required
+                                  value={certForm.completionDate}
+                                  onChange={(e) => setCertForm({ ...certForm, completionDate: e.target.value })}
+                                  className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3 py-2 text-xs text-white"
+                                />
+                              </div>
+                            </div>
                             <div className="flex justify-end">
                               <button
                                 type="submit"
@@ -1514,13 +1551,42 @@ export default function AdminInternDirectoryPage() {
                                     {cert.certificate_number} • Code: {cert.verification_code}
                                   </p>
                                 </div>
-                                <Link
-                                  href={`/verify/${cert.verification_code}`}
-                                  target="_blank"
-                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-500/20"
-                                >
-                                  <ExternalLink size={11} /> Verify Link
-                                </Link>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewCert({
+                                        ...cert,
+                                        interns: {
+                                          user_id: dossier.profile.user_id,
+                                          full_name: dossier.profile.full_name,
+                                          phone: dossier.profile.phone,
+                                          joined_at: dossier.profile.joined_at,
+                                          batches: dossier.profile.batch_name
+                                            ? {
+                                                name: dossier.profile.batch_name,
+                                                start_date: dossier.profile.batch_start_date,
+                                                end_date: dossier.profile.batch_end_date,
+                                                programs: dossier.profile.program_title
+                                                  ? { title: dossier.profile.program_title }
+                                                  : undefined,
+                                              }
+                                            : undefined,
+                                        },
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg border border-purple-500/35 bg-purple-500/15 px-2.5 py-1 text-[11px] font-bold text-purple-200 hover:bg-purple-500/25"
+                                  >
+                                    <Printer size={11} /> Preview
+                                  </button>
+                                  <Link
+                                    href={`/verify/${cert.verification_code}`}
+                                    target="_blank"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-500/20"
+                                  >
+                                    <ExternalLink size={11} /> Verify Link
+                                  </Link>
+                                </div>
                               </div>
                             ))}
                           </div>
@@ -1616,6 +1682,8 @@ export default function AdminInternDirectoryPage() {
           onClose={() => setCredsModal(null)}
         />
       )}
+
+      <CertificatePreviewModal cert={previewCert} onClose={() => setPreviewCert(null)} />
     </div>
   )
 }

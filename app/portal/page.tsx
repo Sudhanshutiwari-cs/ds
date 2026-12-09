@@ -82,6 +82,7 @@ import {
   InternLearningProgress,
 } from '@/lib/crm-supabase'
 import { hasPermission, normalizeRole } from '@/lib/rbac'
+import { CertificatePreviewModal } from '@/components/CertificatePreviewModal'
 
 const statusBadges: Record<TaskStatus, { bg: string; text: string; label: string }> = {
   todo: { bg: 'bg-blue-500/10 border-blue-500/30', text: 'text-blue-400', label: 'To Do' },
@@ -128,6 +129,7 @@ export default function InternPortalPage() {
   const [learningModules, setLearningModules] = useState<LearningModule[]>([])
   const [learningProgress, setLearningProgress] = useState<InternLearningProgress[]>([])
   const [selectedPayslipForVoucher, setSelectedPayslipForVoucher] = useState<Payslip | null>(null)
+  const [previewCert, setPreviewCert] = useState<Certificate | null>(null)
   const [loading, setLoading] = useState(true)
 
   // Auth Form State (for direct email login)
@@ -1507,17 +1509,29 @@ export default function InternPortalPage() {
                         <div className="flex items-center justify-between pt-2">
                           <Link
                             href={`/verify/${cert.verification_code}`}
+                            target="_blank"
                             className="inline-flex items-center gap-1.5 text-xs font-bold text-[#a77aff] hover:underline"
                           >
                             View Public Verification <ExternalLink size={12} />
                           </Link>
 
-                          <Link
-                            href={`/verify/${cert.verification_code}`}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewCert({
+                                ...cert,
+                                interns: cert.interns || {
+                                  user_id: internProfile?.user_id || '',
+                                  full_name: internProfile?.full_name || 'Software Engineering Intern',
+                                  joined_at: internProfile?.joined_at || null,
+                                  batches: internProfile?.batches || undefined,
+                                },
+                              })
+                            }
                             className="rounded-xl bg-white px-3.5 py-1.5 text-xs font-bold text-black hover:bg-slate-200"
                           >
-                            Print Certificate
-                          </Link>
+                            Preview &amp; Print
+                          </button>
                         </div>
                       </div>
                     ))}
@@ -2132,6 +2146,8 @@ export default function InternPortalPage() {
           </div>
         )}
       </div>
+
+      <CertificatePreviewModal cert={previewCert} onClose={() => setPreviewCert(null)} />
     </main>
   )
 }

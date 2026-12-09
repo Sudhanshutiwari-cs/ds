@@ -335,7 +335,7 @@ async function migrate() {
           INSERT INTO public.salary_structures (
             intern_id, base_amount, currency, pay_cycle, effective_from, created_by
           ) VALUES (
-            v_user_id, v_stipend, 'INR', 'monthly'::public.pay_cycle, v_start_date, v_caller_id
+            v_user_id, v_stipend, 'INR', 'monthly'::public.pay_cycle_type, v_start_date, v_caller_id
           )
           ON CONFLICT (intern_id) DO UPDATE SET
             base_amount = excluded.base_amount,
@@ -898,7 +898,7 @@ async function migrate() {
         FROM (
           SELECT
             c.id, c.certificate_number, c.title, c.track, c.grade,
-            c.issue_date, c.completion_date, c.verification_code, c.status, c.director_name, c.created_at
+            c.start_date, c.issue_date, c.completion_date, c.verification_code, c.status, c.director_name, c.created_at
           FROM public.certificates c
           WHERE c.intern_id = p_user_id
           ORDER BY c.issue_date DESC, c.created_at DESC

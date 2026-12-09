@@ -32,6 +32,7 @@ import {
   getPublicSiteUrl,
 } from '@/lib/crm-supabase'
 import { useAdmin } from '@/components/admin/AdminContext'
+import { CertificatePreviewModal } from '@/components/CertificatePreviewModal'
 
 export default function CrmCertificatesPage() {
   const { refreshPendingWhatsApp } = useAdmin()
@@ -49,6 +50,7 @@ export default function CrmCertificatesPage() {
   const [issuing, setIssuing] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [newlyIssuedCert, setNewlyIssuedCert] = useState<Certificate | null>(null)
+  const [previewCert, setPreviewCert] = useState<Certificate | null>(null)
 
   // Issue Form State
   const [formData, setFormData] = useState({
@@ -56,6 +58,7 @@ export default function CrmCertificatesPage() {
     title: 'Certificate of Internship Excellence',
     track: 'Full-Stack Web Development & Cloud Systems',
     grade: 'Distinction (Grade A+)',
+    startDate: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10),
     issueDate: new Date().toISOString().substring(0, 10),
     completionDate: new Date().toISOString().substring(0, 10),
   })
@@ -71,9 +74,13 @@ export default function CrmCertificatesPage() {
       setInterns(internsData)
 
       if (internsData.length > 0 && !formData.internId) {
+        const firstIntern = internsData[0] as any
+        const defaultStart =
+          (firstIntern?.batches?.start_date || firstIntern?.joined_at || '').split('T')[0]
         setFormData((prev) => ({
           ...prev,
-          internId: internsData[0].user_id,
+          internId: firstIntern.user_id,
+          ...(defaultStart ? { startDate: defaultStart } : {}),
         }))
       }
     } catch (err) {
@@ -109,6 +116,7 @@ export default function CrmCertificatesPage() {
         title: formData.title,
         track: formData.track,
         grade: formData.grade,
+        startDate: formData.startDate,
         issueDate: formData.issueDate,
         completionDate: formData.completionDate,
       })
@@ -421,13 +429,22 @@ export default function CrmCertificatesPage() {
                             )}
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={() => setPreviewCert(cert)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-purple-500/35 bg-purple-500/15 px-2.5 py-1 text-[11px] font-semibold text-purple-200 hover:bg-purple-500/25 transition-colors"
+                          >
+                            <Printer size={12} />
+                            <span>Preview &amp; Print</span>
+                          </button>
+
                           <Link
                             href={`/verify/${cert.verification_code}`}
                             target="_blank"
-                            className="inline-flex items-center gap-1 rounded-lg border border-purple-500/30 bg-purple-500/10 px-2.5 py-1 text-[11px] font-semibold text-purple-300 hover:bg-purple-500/20 transition-colors"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#3a3545] bg-[#1a1722] px-2.5 py-1 text-[11px] font-semibold text-[#d0ccda] hover:text-white transition-colors"
                           >
                             <ExternalLink size={12} />
-                            <span>Preview</span>
+                            <span>Verify URL</span>
                           </Link>
                         </div>
                       </td>
@@ -494,13 +511,20 @@ export default function CrmCertificatesPage() {
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-3 pt-2">
+                <div className="flex flex-wrap justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewCert(newlyIssuedCert)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-bold text-black hover:bg-slate-200"
+                  >
+                    <Printer size={14} /> Preview &amp; Print Certificate
+                  </button>
                   <Link
                     href={`/verify/${newlyIssuedCert.verification_code}`}
                     target="_blank"
                     className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-4 py-2 text-xs font-bold text-white hover:bg-purple-500"
                   >
-                    <ExternalLink size={14} /> View Certificate
+                    <ExternalLink size={14} /> Open Public Link
                   </Link>
                   <button
                     onClick={() => {
@@ -522,7 +546,23 @@ export default function CrmCertificatesPage() {
                   <select
                     required
                     value={formData.internId}
-                    onChange={(e) => setFormData({ ...formData, internId: e.target.value })}
+                    onChange={(e) => {
+                      const nextId = e.target.value
+                      const chosen = interns.find((i) => i.user_id === nextId) as any
+                      const resolvedStart = (
+                        chosen?.batches?.start_date ||
+                        chosen?.joined_at ||
+                        ''
+                      ).split('T')[0]
+                      setFormData((prev) => ({
+                        ...prev,
+                        internId: nextId,
+                        ...(resolvedStart ? { startDate: resolvedStart } : {}),
+                        ...(chosen?.programs?.title || chosen?.batches?.programs?.title
+                          ? { track: chosen?.programs?.title || chosen?.batches?.programs?.title }
+                          : {}),
+                      }))
+                    }}
                     className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-[#7727ff] focus:outline-none"
                   >
                     {interns.map((intern) => (
@@ -578,28 +618,40 @@ export default function CrmCertificatesPage() {
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">
-                      Issue Date
+                      Internship Start Date *
                     </label>
                     <input
                       type="date"
                       required
-                      value={formData.issueDate}
-                      onChange={(e) => setFormData({ ...formData, issueDate: e.target.value })}
+                      value={formData.startDate}
+                      onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
                       className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-[#7727ff] focus:outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">
-                      Completion Date
+                      End / Completion Date *
                     </label>
                     <input
                       type="date"
                       required
                       value={formData.completionDate}
                       onChange={(e) => setFormData({ ...formData, completionDate: e.target.value })}
+                      className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-[#7727ff] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">
+                      Date of Issue *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={formData.issueDate}
+                      onChange={(e) => setFormData({ ...formData, issueDate: e.target.value })}
                       className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-[#7727ff] focus:outline-none"
                     />
                   </div>
@@ -626,6 +678,8 @@ export default function CrmCertificatesPage() {
           </div>
         </div>
       )}
+
+      <CertificatePreviewModal cert={previewCert} onClose={() => setPreviewCert(null)} />
     </div>
   )
 }

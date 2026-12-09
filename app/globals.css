@@ -161,3 +161,107 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Printable Internship Certificate layout & container-query fluid scaling */
+.ds-cert-shell {
+  container-type: inline-size;
+  container-name: cert-card;
+  color-scheme: only light;
+  background-color: #ffffff;
+  color: #061c56;
+}
+
+.ds-cert-heading-main {
+  font-size: clamp(1.35rem, 4.9vw, 3.1rem);
+  line-height: 1.05;
+}
+
+.ds-cert-heading-sub {
+  font-size: clamp(0.85rem, 2.25vw, 1.55rem);
+  line-height: 1.2;
+}
+
+.ds-cert-name {
+  font-size: clamp(1.25rem, 3.8vw, 2.6rem);
+  line-height: 1.15;
+}
+
+.ds-cert-body {
+  font-size: clamp(0.85rem, 1.85vw, 1.125rem);
+  line-height: 1.55;
+}
+
+@supports (font-size: 1cqi) {
+  .ds-cert-heading-main {
+    font-size: clamp(1.35rem, 5cqi, 3.15rem);
+  }
+  .ds-cert-heading-sub {
+    font-size: clamp(0.88rem, 2.35cqi, 1.55rem);
+  }
+  .ds-cert-name {
+    font-size: clamp(1.25rem, 3.8cqi, 2.55rem);
+  }
+  .ds-cert-body {
+    font-size: clamp(0.85rem, 1.85cqi, 1.125rem);
+  }
+}
+
+.ds-cert-desktop-curve,
+.ds-cert-desktop-seal {
+  display: none;
+}
+
+.ds-cert-mobile-banner {
+  display: flex;
+}
+
+.ds-cert-content {
+  padding: 1.5rem 1.25rem 1.25rem;
+}
+
+@container cert-card (min-width: 560px) {
+  .ds-cert-desktop-curve,
+  .ds-cert-desktop-seal {
+    display: block;
+  }
+
+  .ds-cert-mobile-banner {
+    display: none;
+  }
+
+  .ds-cert-content {
+    min-height: 62cqi;
+    padding: 8.5cqi 5cqi 3cqi 24cqi;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+
+  .ds-cert-shell {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 185mm;
+    break-inside: avoid;
+  }
+
+  .ds-cert-desktop-curve,
+  .ds-cert-desktop-seal {
+    display: block !important;
+  }
+
+  .ds-cert-mobile-banner {
+    display: none !important;
+  }
+
+  .ds-cert-content {
+    padding: 4.8rem 3.5rem 2.2rem 16rem !important;
+  }
+}

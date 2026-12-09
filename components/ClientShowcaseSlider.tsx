@@ -86,22 +86,76 @@ export const FEATURED_CLIENTS: ShowcaseClient[] = [
 const PAGE_SIZE = 3
 const TOTAL_PAGES = Math.ceil(FEATURED_CLIENTS.length / PAGE_SIZE)
 
+function ClientSlideCard({
+  client,
+  index,
+  isDuplicate = false,
+}: {
+  client: ShowcaseClient
+  index: number
+  isDuplicate?: boolean
+}) {
+  return (
+    <div
+      role={isDuplicate ? undefined : 'group'}
+      aria-roledescription={isDuplicate ? undefined : 'slide'}
+      aria-label={isDuplicate ? undefined : `${index + 1} of ${FEATURED_CLIENTS.length}: ${client.name}`}
+      className="group w-[168px] shrink-0 select-none sm:w-[220px] md:w-[235px]"
+    >
+      <article className="flex h-full flex-col justify-between rounded-2xl border border-[#2d283b] bg-[#111017]/95 p-3 sm:p-3.5 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-[#7727ff]/75 hover:shadow-[0_10px_30px_#6417ed26]">
+        <div className="flex h-24 w-full items-center justify-center overflow-hidden rounded-xl border border-[#242031] bg-[#0b0a10] p-1.5 sm:h-32">
+          <img
+            src={client.logoUrl}
+            alt={isDuplicate ? '' : `${client.name} logo`}
+            loading="eager"
+            decoding="async"
+            draggable={false}
+            className="max-h-full max-w-full object-contain scale-[1.06] pointer-events-none transition-transform duration-300 group-hover:scale-[1.11]"
+          />
+        </div>
+        <p className="mt-2.5 sm:mt-3 truncate text-center text-[11px] sm:text-xs font-bold tracking-wide text-[#ebe7f7]">
+          {client.name}
+        </p>
+      </article>
+    </div>
+  )
+}
+
 export function ClientShowcaseSlider() {
   const headingId = useId()
-  const trackRef = useRef<HTMLDivElement | null>(null)
-  const slideRefs = useRef<Array<HTMLDivElement | null>>([])
-  const pendingIndexRef = useRef<number | null>(null)
-  const settledIndexRef = useRef(0)
-  const userInteractedRef = useRef(false)
-  const rafIdRef = useRef<number | null>(null)
-  const scrollDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const stripRef = useRef<HTMLDivElement | null>(null)
+  const firstSetRef = useRef<HTMLDivElement | null>(null)
+
+  const offsetRef = useRef(0)
+  const pendingDeltaRef = useRef(0)
+  const halfWidthRef = useRef(0)
+  const draggingRef = useRef(false)
+  const pointerDownRef = useRef(false)
+  const dragStartXRef = useRef(0)
+  const dragStartYRef = useRef(0)
+  const dragStartOffsetRef = useRef(0)
 
   const [activeIndex, setActiveIndex] = useState(0)
   const [liveStatus, setLiveStatus] = useState('')
   const [isPaused, setIsPaused] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
-  const [isFocusWithin, setIsFocusWithin] = useState(false)
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false)
+
+  const isPausedRef = useRef(isPaused)
+  const isHoveredRef = useRef(isHovered)
+  const prefersReducedRef = useRef(prefersReducedMotion)
+
+  useEffect(() => {
+    isPausedRef.current = isPaused
+  }, [isPaused])
+
+  useEffect(() => {
+    isHoveredRef.current = isHovered
+  }, [isHovered])
+
+  useEffect(() => {
+    prefersReducedRef.current = prefersReducedMotion
+  }, [prefersReducedMotion])
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return
@@ -112,139 +166,138 @@ export function ClientShowcaseSlider() {
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
-  const getNearestIndex = useCallback(() => {
-    const track = trackRef.current
-    if (!track) return 0
-    const maxScroll = track.scrollWidth - track.clientWidth
-    if (maxScroll > 0 && track.scrollLeft >= maxScroll - 8) {
-      return FEATURED_CLIENTS.length - 1
+  const measureHalfWidth = useCallback(() => {
+    const firstWidth = firstSetRef.current?.getBoundingClientRect().width || 0
+    if (firstWidth > 0) {
+      halfWidthRef.current = firstWidth
     }
-
-    let closestIdx = 0
-    let smallestDist = Infinity
-    const trackLeft = track.scrollLeft
-
-    slideRefs.current.forEach((el, idx) => {
-      if (!el) return
-      const dist = Math.abs(el.offsetLeft - track.offsetLeft - trackLeft)
-      if (dist < smallestDist) {
-        smallestDist = dist
-        closestIdx = idx
-      }
-    })
-
-    return closestIdx
+    return firstWidth
   }, [])
 
-  const scrollToSlideIndex = useCallback(
-    (targetIdx: number, userTriggered: boolean) => {
-      const track = trackRef.current
-      if (!track) return
+  const applyTransform = useCallback((nextOffset: number) => {
+    const strip = stripRef.current
+    const half = halfWidthRef.current || measureHalfWidth()
+    if (!strip || half <= 0) return
 
-      const clamped =
-        ((targetIdx % FEATURED_CLIENTS.length) + FEATURED_CLIENTS.length) %
-        FEATURED_CLIENTS.length
-      const targetEl = slideRefs.current[clamped]
-      if (!targetEl) return
+    let wrapped = nextOffset % half
+    if (wrapped < 0) wrapped += half
+    offsetRef.current = wrapped
 
-      if (userTriggered) {
-        userInteractedRef.current = true
+    strip.style.transform = `translate3d(${-wrapped}px, 0, 0)`
+
+    const approxIdx = Math.floor((wrapped / half) * FEATURED_CLIENTS.length) % FEATURED_CLIENTS.length
+    setActiveIndex((prev) => (prev !== approxIdx ? approxIdx : prev))
+  }, [measureHalfWidth])
+
+  useEffect(() => {
+    measureHalfWidth()
+    const onResize = () => {
+      measureHalfWidth()
+      applyTransform(offsetRef.current)
+    }
+    window.addEventListener('resize', onResize, { passive: true })
+
+    let rafId = 0
+    let lastTime = performance.now()
+
+    const tick = (now: number) => {
+      const dt = Math.min(50, Math.max(0, now - lastTime))
+      lastTime = now
+
+      const half = halfWidthRef.current || measureHalfWidth()
+      if (half > 0) {
+        let next = offsetRef.current
+
+        // Smooth easing for button/dot jumps
+        if (Math.abs(pendingDeltaRef.current) > 0.25) {
+          const step = pendingDeltaRef.current * Math.min(1, dt * 0.012)
+          pendingDeltaRef.current -= step
+          next += step
+        } else {
+          pendingDeltaRef.current = 0
+        }
+
+        // Continuous automatic glide (slower calm pace if reduced-motion is set at OS level)
+        if (!isPausedRef.current && !isHoveredRef.current && !draggingRef.current) {
+          const speedPxPerSec = prefersReducedRef.current ? 18 : 62
+          next += (speedPxPerSec * dt) / 1000
+        }
+
+        applyTransform(next)
       }
 
-      pendingIndexRef.current = clamped
-      setActiveIndex(clamped)
+      rafId = window.requestAnimationFrame(tick)
+    }
 
-      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth)
-      const desiredLeft = Math.min(maxScroll, Math.max(0, targetEl.offsetLeft - track.offsetLeft))
+    rafId = window.requestAnimationFrame(tick)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      window.cancelAnimationFrame(rafId)
+    }
+  }, [applyTransform, measureHalfWidth])
 
-      track.scrollTo({
-        left: desiredLeft,
-        behavior: prefersReducedMotion ? 'auto' : 'smooth',
-      })
-    },
-    [prefersReducedMotion]
-  )
+  const nudgeSlides = (deltaCount: number) => {
+    const half = halfWidthRef.current || measureHalfWidth()
+    if (half <= 0) return
+    const cardStep = half / FEATURED_CLIENTS.length
+    pendingDeltaRef.current += deltaCount * cardStep
 
-  const handleStep = (delta: number) => {
-    const base = pendingIndexRef.current ?? activeIndex
-    scrollToSlideIndex(base + delta, true)
+    const targetIdx =
+      (((activeIndex + deltaCount) % FEATURED_CLIENTS.length) + FEATURED_CLIENTS.length) %
+      FEATURED_CLIENTS.length
+    const targetClient = FEATURED_CLIENTS[targetIdx]
+    if (targetClient) {
+      setLiveStatus(`Showing client ${targetIdx + 1} of ${FEATURED_CLIENTS.length}: ${targetClient.name}`)
+    }
   }
 
-  const handleSettle = useCallback(() => {
-    const settled = pendingIndexRef.current ?? getNearestIndex()
-    pendingIndexRef.current = null
-    setActiveIndex(settled)
+  const jumpToClientIndex = (targetIdx: number) => {
+    const half = halfWidthRef.current || measureHalfWidth()
+    if (half <= 0) return
+    const desiredOffset = (targetIdx / FEATURED_CLIENTS.length) * half
+    let delta = desiredOffset - offsetRef.current
+    if (delta > half / 2) delta -= half
+    if (delta < -half / 2) delta += half
+    pendingDeltaRef.current = delta
 
-    if (userInteractedRef.current && settled !== settledIndexRef.current) {
-      const client = FEATURED_CLIENTS[settled]
-      if (client) {
-        setLiveStatus(`Showing client ${settled + 1} of ${FEATURED_CLIENTS.length}: ${client.name}`)
+    const client = FEATURED_CLIENTS[targetIdx]
+    if (client) {
+      setLiveStatus(`Jumped to client ${targetIdx + 1} of ${FEATURED_CLIENTS.length}: ${client.name}`)
+    }
+  }
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    pointerDownRef.current = true
+    draggingRef.current = e.pointerType === 'mouse'
+    pendingDeltaRef.current = 0
+    dragStartXRef.current = e.clientX
+    dragStartYRef.current = e.clientY
+    dragStartOffsetRef.current = offsetRef.current
+  }
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointerDownRef.current) return
+    const dx = dragStartXRef.current - e.clientX
+    const dy = dragStartYRef.current - e.clientY
+    if (!draggingRef.current) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        pointerDownRef.current = false
+        return
+      }
+      if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+        draggingRef.current = true
+      } else {
+        return
       }
     }
-    settledIndexRef.current = settled
-  }, [getNearestIndex])
+    applyTransform(dragStartOffsetRef.current + dx)
+  }
 
-  useEffect(() => {
-    const track = trackRef.current
-    if (!track) return
-
-    const onScroll = () => {
-      if (pendingIndexRef.current === null && rafIdRef.current === null) {
-        rafIdRef.current = window.requestAnimationFrame(() => {
-          rafIdRef.current = null
-          const nearest = getNearestIndex()
-          setActiveIndex((prev) => (prev !== nearest ? nearest : prev))
-        })
-      }
-
-      if (!('onscrollend' in window)) {
-        if (scrollDebounceRef.current) clearTimeout(scrollDebounceRef.current)
-        scrollDebounceRef.current = setTimeout(() => {
-          handleSettle()
-        }, 160)
-      }
-    }
-
-    const onScrollEnd = () => {
-      handleSettle()
-    }
-
-    track.addEventListener('scroll', onScroll, { passive: true })
-    if ('onscrollend' in window) {
-      track.addEventListener('scrollend', onScrollEnd)
-    }
-
-    return () => {
-      track.removeEventListener('scroll', onScroll)
-      if ('onscrollend' in window) {
-        track.removeEventListener('scrollend', onScrollEnd)
-      }
-      if (rafIdRef.current !== null) cancelAnimationFrame(rafIdRef.current)
-      if (scrollDebounceRef.current) clearTimeout(scrollDebounceRef.current)
-    }
-  }, [getNearestIndex, handleSettle])
-
-  useEffect(() => {
-    if (prefersReducedMotion || isPaused || isHovered || isFocusWithin) {
-      return
-    }
-
-    const advance = () => {
-      const track = trackRef.current
-      if (!track) return
-      const atEnd = track.scrollLeft >= track.scrollWidth - track.clientWidth - 16
-      const nextIndex = atEnd ? 0 : (pendingIndexRef.current ?? getNearestIndex()) + 1
-      scrollToSlideIndex(nextIndex, false)
-    }
-
-    const initialTimer = window.setTimeout(advance, 1200)
-    const intervalId = window.setInterval(advance, 2400)
-
-    return () => {
-      window.clearTimeout(initialTimer)
-      window.clearInterval(intervalId)
-    }
-  }, [prefersReducedMotion, isPaused, isHovered, isFocusWithin, getNearestIndex, scrollToSlideIndex])
+  const handlePointerUp = () => {
+    pointerDownRef.current = false
+    draggingRef.current = false
+  }
 
   const activePage = Math.min(TOTAL_PAGES - 1, Math.floor(activeIndex / PAGE_SIZE))
 
@@ -254,14 +307,6 @@ export function ClientShowcaseSlider() {
       aria-roledescription="carousel"
       aria-labelledby={headingId}
       className="relative border-y border-[#1e1a29] bg-[#08070c] px-4 py-14 sm:px-6 sm:py-16"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      onFocusCapture={() => setIsFocusWithin(true)}
-      onBlurCapture={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          setIsFocusWithin(false)
-        }
-      }}
     >
       <div className="mx-auto max-w-7xl">
         {/* Section Header + Carousel Controls */}
@@ -281,7 +326,6 @@ export function ClientShowcaseSlider() {
             </p>
           </div>
 
-          {/* Controls kept before track in DOM order */}
           <div className="flex items-center gap-2 self-start sm:self-end">
             <button
               type="button"
@@ -302,7 +346,7 @@ export function ClientShowcaseSlider() {
 
             <button
               type="button"
-              onClick={() => handleStep(-2)}
+              onClick={() => nudgeSlides(-2)}
               aria-label="Previous client slide"
               className="inline-flex size-10 items-center justify-center rounded-xl border border-[#3a3449] bg-[#14121c] text-[#e2ddf0] transition-colors hover:border-[#8b4cff] hover:bg-[#1e192c] hover:text-white"
             >
@@ -311,7 +355,7 @@ export function ClientShowcaseSlider() {
 
             <button
               type="button"
-              onClick={() => handleStep(2)}
+              onClick={() => nudgeSlides(2)}
               aria-label="Next client slide"
               className="inline-flex size-10 items-center justify-center rounded-xl border border-[#3a3449] bg-[#14121c] text-[#e2ddf0] transition-colors hover:border-[#8b4cff] hover:bg-[#1e192c] hover:text-white"
             >
@@ -320,45 +364,49 @@ export function ClientShowcaseSlider() {
           </div>
         </div>
 
-        {/* Scrollable Slider Track */}
-        <div className="relative mt-8">
+        {/* Smooth Auto-Gliding Marquee Slider Viewport */}
+        <div
+          className="relative mt-8 overflow-hidden rounded-2xl touch-pan-y cursor-grab active:cursor-grabbing"
+          onMouseEnter={() => setIsHovered(true)}
+          onMouseLeave={() => {
+            setIsHovered(false)
+            pointerDownRef.current = false
+            draggingRef.current = false
+          }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+        >
+          {/* Soft Edge Gradient Vignettes */}
           <div
-            ref={trackRef}
-            tabIndex={0}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-8 bg-gradient-to-r from-[#08070c] to-transparent sm:w-14"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 bg-gradient-to-l from-[#08070c] to-transparent sm:w-14"
+          />
+
+          <div
+            ref={stripRef}
             role="group"
             aria-label="Client brand logos"
-            onPointerDown={() => {
-              userInteractedRef.current = true
-            }}
-            className="client-slider-track flex gap-4 overflow-x-auto pb-3 pt-1 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b58cff]"
+            className="flex w-max will-change-transform py-1"
           >
-            {FEATURED_CLIENTS.map((client, idx) => (
-              <div
-                key={client.name}
-                ref={(el) => {
-                  slideRefs.current[idx] = el
-                }}
-                role="group"
-                aria-roledescription="slide"
-                aria-label={`${idx + 1} of ${FEATURED_CLIENTS.length}: ${client.name}`}
-                className="group w-[195px] shrink-0 snap-start sm:w-[220px] md:w-[235px]"
-              >
-                <article className="flex h-full flex-col justify-between rounded-2xl border border-[#2d283b] bg-[#111017]/95 p-3.5 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-[#7727ff]/75 hover:shadow-[0_10px_30px_#6417ed26]">
-                  <div className="flex h-28 w-full items-center justify-center overflow-hidden rounded-xl border border-[#242031] bg-[#0b0a10] p-1.5 sm:h-32">
-                    <img
-                      src={client.logoUrl}
-                      alt={`${client.name} logo`}
-                      loading="lazy"
-                      decoding="async"
-                      className="max-h-full max-w-full object-contain scale-[1.06] transition-transform duration-300 group-hover:scale-[1.11]"
-                    />
-                  </div>
-                  <p className="mt-3 truncate text-center text-xs font-bold tracking-wide text-[#ebe7f7]">
-                    {client.name}
-                  </p>
-                </article>
-              </div>
-            ))}
+            {/* Primary Accessible Set of 18 Clients */}
+            <div ref={firstSetRef} className="flex gap-3 pr-3 sm:gap-4 sm:pr-4">
+              {FEATURED_CLIENTS.map((client, idx) => (
+                <ClientSlideCard key={client.name} client={client} index={idx} />
+              ))}
+            </div>
+
+            {/* Seamless Visual Loop Copy (hidden from screen readers) */}
+            <div aria-hidden="true" className="flex gap-3 pr-3 sm:gap-4 sm:pr-4">
+              {FEATURED_CLIENTS.map((client, idx) => (
+                <ClientSlideCard key={`${client.name}-loop`} client={client} index={idx} isDuplicate />
+              ))}
+            </div>
           </div>
         </div>
 
@@ -379,7 +427,7 @@ export function ClientShowcaseSlider() {
                 type="button"
                 aria-current={isCurrent ? 'true' : undefined}
                 aria-label={`Show clients ${targetIdx + 1} to ${rangeEnd}`}
-                onClick={() => scrollToSlideIndex(targetIdx, true)}
+                onClick={() => jumpToClientIndex(targetIdx)}
                 className="flex min-h-6 min-w-6 items-center justify-center px-1 py-1 cursor-pointer"
               >
                 <span

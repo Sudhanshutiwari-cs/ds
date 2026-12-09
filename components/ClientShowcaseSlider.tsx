@@ -201,7 +201,7 @@ export function ClientShowcaseSlider() {
     let lastTime = performance.now()
 
     const tick = (now: number) => {
-      const dt = Math.min(50, Math.max(0, now - lastTime))
+      const dt = Math.min(500, Math.max(0, now - lastTime))
       lastTime = now
 
       const half = halfWidthRef.current || measureHalfWidth()
@@ -217,9 +217,9 @@ export function ClientShowcaseSlider() {
           pendingDeltaRef.current = 0
         }
 
-        // Continuous automatic glide (slower calm pace if reduced-motion is set at OS level)
+        // Continuous automatic glide (keeps calm clear speed even if OS reduced-motion is set)
         if (!isPausedRef.current && !isHoveredRef.current && !draggingRef.current) {
-          const speedPxPerSec = prefersReducedRef.current ? 18 : 62
+          const speedPxPerSec = prefersReducedRef.current ? 56 : 85
           next += (speedPxPerSec * dt) / 1000
         }
 

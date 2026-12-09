@@ -23,6 +23,7 @@ export async function POST(request: NextRequest) {
     const result = await resetInternCredentialsForApplication({
       applicationId,
       portalOrigin,
+      accessToken: auth.accessToken,
     })
 
     return NextResponse.json({ success: true, ...result })

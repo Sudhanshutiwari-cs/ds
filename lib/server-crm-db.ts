@@ -1,34 +1,37 @@
-import { randomInt, randomUUID } from 'node:crypto'
-import { Pool, PoolClient } from 'pg'
+import { createHash, randomInt } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { buildWhatsAppUrl, normalizePhoneDigits } from './phone'
 
 const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
-const globalForDb = globalThis as typeof globalThis & {
-  __dsCrmPool?: Pool
-}
-
-function getDatabaseUrl(): string {
-  const url = process.env.CRM_DATABASE_URL || process.env.DATABASE_URL
-  if (!url) {
-    throw new Error('Server database connection is not configured (missing CRM_DATABASE_URL).')
+function getServerRpcProof(): string {
+  const explicit = process.env.CRM_RPC_SECRET?.trim()
+  if (explicit) {
+    return createHash('sha256').update(`ds-crm-rpc-v1:${explicit}`).digest('hex')
   }
-  return url
-}
 
-export function getCrmPool(): Pool {
-  if (!globalForDb.__dsCrmPool) {
-    globalForDb.__dsCrmPool = new Pool({
-      connectionString: getDatabaseUrl(),
-      ssl: { rejectUnauthorized: false },
-      max: 5,
-    })
+  const dbUrl = process.env.CRM_DATABASE_URL || process.env.DATABASE_URL
+  if (!dbUrl) {
+    throw new Error(
+      'Server CRM credentials config is not configured (missing CRM_DATABASE_URL or CRM_RPC_SECRET).'
+    )
   }
-  return globalForDb.__dsCrmPool
+
+  let password = ''
+  try {
+    password = decodeURIComponent(new URL(dbUrl).password || '')
+  } catch {
+    throw new Error('Invalid CRM_DATABASE_URL format.')
+  }
+
+  if (!password) {
+    throw new Error('CRM_DATABASE_URL is missing database password.')
+  }
+
+  return createHash('sha256').update(`ds-crm-rpc-v1:${password}`).digest('hex')
 }
 
-function createServerSupabaseAnonClient() {
+function createServerSupabaseAnonClient(accessToken?: string) {
   const supabaseUrl =
     process.env.NEXT_PUBLIC_CRM_SUPABASE_URL || 'https://uchjkqragyvtoriflmjp.supabase.co'
   const supabaseAnonKey =
@@ -37,6 +40,15 @@ function createServerSupabaseAnonClient() {
 
   return createClient(supabaseUrl, supabaseAnonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    ...(accessToken
+      ? {
+          global: {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          },
+        }
+      : {}),
   })
 }
 
@@ -167,206 +179,22 @@ async function recordWhatsAppOutboxItem(params: {
   applicationId?: string | null
   referenceLabel?: string | null
 }): Promise<string | null> {
-  const pool = getCrmPool()
-  const status = params.deliveryMode === 'api_sent' ? 'sent' : 'pending'
-  const sentAt = params.deliveryMode === 'api_sent' ? new Date().toISOString() : null
-  const sentBy = params.deliveryMode === 'api_sent' ? 'WhatsApp API' : null
-  const { rows } = await pool.query<{ id: string }>(
-    `
-    insert into public.whatsapp_outbox (
-      recipient_name, phone, phone_digits, event_type, message_text,
-      status, application_id, reference_label, sent_by, sent_at
-    ) values ($1, $2, $3, $4, $5, $6, $7::uuid, $8, $9, $10::timestamptz)
-    returning id
-    `,
-    [
-      params.recipientName,
-      params.phone,
-      params.phoneDigits,
-      params.eventType,
-      params.messageText,
-      status,
-      params.applicationId || null,
-      params.referenceLabel || null,
-      sentBy,
-      sentAt,
-    ]
-  )
-  return rows[0]?.id || null
-}
-
-async function resolveDefaultBatchForProgram(client: PoolClient, programId?: string | null) {
-  if (!programId) return null
-  const { rows } = await client.query<{ id: string }>(
-    `select id from public.batches where program_id = $1::uuid order by created_at desc limit 1`,
-    [programId]
-  )
-  return rows[0]?.id || null
-}
-
-async function createConfirmedInternAccount(
-  client: PoolClient,
-  params: {
-    fullName: string
-    phone: string
-    phoneDigits: string
-    optionalEmail?: string | null
-    programId?: string | null
-    password: string
+  const supabase = createServerSupabaseAnonClient()
+  const { data, error } = await supabase.rpc('crm_record_whatsapp_outbox', {
+    p_server_proof: getServerRpcProof(),
+    p_recipient_name: params.recipientName,
+    p_phone: params.phone,
+    p_phone_digits: params.phoneDigits,
+    p_event_type: params.eventType,
+    p_message_text: params.messageText,
+    p_delivery_mode: params.deliveryMode,
+    p_application_id: params.applicationId || null,
+    p_reference_label: params.referenceLabel || null,
+  })
+  if (error) {
+    throw new Error(error.message)
   }
-): Promise<{ userId: string; authEmail: string }> {
-  const userId = randomUUID()
-  const authEmail = syntheticAuthEmailForDigits(params.phoneDigits)
-  const batchId = await resolveDefaultBatchForProgram(client, params.programId)
-
-  await client.query(
-    `
-    insert into auth.users (
-      instance_id,
-      id,
-      aud,
-      role,
-      email,
-      encrypted_password,
-      email_confirmed_at,
-      raw_app_meta_data,
-      raw_user_meta_data,
-      created_at,
-      updated_at,
-      confirmation_token,
-      email_change,
-      email_change_token_new,
-      recovery_token,
-      is_super_admin
-    ) values (
-      '00000000-0000-0000-0000-000000000000',
-      $1::uuid,
-      'authenticated',
-      'authenticated',
-      $2,
-      extensions.crypt($3, extensions.gen_salt('bf')),
-      now(),
-      '{"provider":"email","providers":["email"]}'::jsonb,
-      jsonb_build_object(
-        'full_name', $4::text,
-        'role', 'individual',
-        'phone', $5::text,
-        'phone_digits', $6::text,
-        'contact_email', $7::text
-      ),
-      now(),
-      now(),
-      '',
-      '',
-      '',
-      '',
-      false
-    )
-    `,
-    [
-      userId,
-      authEmail,
-      params.password,
-      params.fullName,
-      params.phone,
-      params.phoneDigits,
-      params.optionalEmail || null,
-    ]
-  )
-
-  await client.query(
-    `
-    insert into auth.identities (
-      id,
-      user_id,
-      identity_data,
-      provider,
-      provider_id,
-      last_sign_in_at,
-      created_at,
-      updated_at
-    ) values (
-      gen_random_uuid(),
-      $1::uuid,
-      jsonb_build_object('sub', $1::text, 'email', $2::text),
-      'email',
-      $1::text,
-      now(),
-      now(),
-      now()
-    )
-    `,
-    [userId, authEmail]
-  )
-
-  await client.query(
-    `
-    insert into public.user_roles (user_id, role, created_at)
-    values ($1::uuid, 'individual'::public.app_role, now())
-    on conflict (user_id, role) do nothing
-    `,
-    [userId]
-  )
-
-  await client.query(
-    `
-    insert into public.interns (
-      user_id,
-      batch_id,
-      program_id,
-      full_name,
-      phone,
-      phone_digits,
-      auth_email,
-      status,
-      joined_at
-    ) values (
-      $1::uuid,
-      $2::uuid,
-      $3::uuid,
-      $4,
-      $5,
-      $6,
-      $7,
-      'active',
-      now()
-    )
-    on conflict (user_id) do update set
-      full_name = excluded.full_name,
-      phone = excluded.phone,
-      phone_digits = excluded.phone_digits,
-      auth_email = excluded.auth_email,
-      program_id = coalesce(excluded.program_id, public.interns.program_id),
-      status = 'active'
-    `,
-    [
-      userId,
-      batchId,
-      params.programId || null,
-      params.fullName,
-      params.phone,
-      params.phoneDigits,
-      authEmail,
-    ]
-  )
-
-  return { userId, authEmail }
-}
-
-async function findExistingInternUserByPhoneDigits(client: PoolClient, digits: string) {
-  const synthEmail = syntheticAuthEmailForDigits(digits)
-  const { rows } = await client.query<{ user_id: string; email: string }>(
-    `
-    select u.id as user_id, u.email
-    from auth.users u
-    left join public.interns i on i.user_id = u.id
-    where i.phone_digits = $1
-       or lower(u.email) = lower($2)
-    limit 1
-    `,
-    [digits, synthEmail]
-  )
-  return rows[0] || null
+  return (data as string) || null
 }
 
 export async function provisionInternOnApply(params: {
@@ -386,83 +214,35 @@ export async function provisionInternOnApply(params: {
 
   const loginId = formatLoginMobile(digits)
   const portalUrl = `${params.portalOrigin.replace(/\/$/, '')}/portal`
-  const pool = getCrmPool()
-  const client = await pool.connect()
+  const candidatePassword = generatePortalPassword()
+  const supabase = createServerSupabaseAnonClient()
 
-  let userId: string
-  let portalPassword: string | null = null
-  let alreadyRegistered = false
+  const { data, error } = await supabase.rpc('crm_provision_intern_on_apply', {
+    p_server_proof: getServerRpcProof(),
+    p_application_id: params.applicationId,
+    p_full_name: params.fullName,
+    p_phone: params.phone,
+    p_phone_digits: digits,
+    p_optional_email: params.optionalEmail || null,
+    p_program_id: params.programId || null,
+    p_utr_number: params.utrNumber,
+    p_login_id: loginId,
+    p_generated_password: candidatePassword,
+  })
 
-  try {
-    await client.query('BEGIN')
-
-    // Confirm this request corresponds to a real just-submitted application row
-    const { rows: appRows } = await client.query<{
-      id: string
-      phone: string | null
-      payment_utr: string | null
-      program_id: string | null
-    }>(
-      `
-      select id, phone, payment_utr, program_id
-      from public.applications
-      where id = $1::uuid
-      limit 1
-      `,
-      [params.applicationId]
-    )
-
-    const app = appRows[0]
-    if (!app) {
-      throw new Error('Application record not found.')
-    }
-
-    const appPhoneDigits = normalizePhoneDigits(app.phone)
-    if (
-      appPhoneDigits !== digits ||
-      (app.payment_utr || '').toUpperCase() !== params.utrNumber.trim().toUpperCase()
-    ) {
-      throw new Error('Application phone or UTR mismatch.')
-    }
-
-    const existing = await findExistingInternUserByPhoneDigits(client, digits)
-    if (existing) {
-      // Never reset an already-existing account password from an unauthenticated endpoint
-      alreadyRegistered = true
-      userId = existing.user_id
-    } else {
-      portalPassword = generatePortalPassword()
-      const created = await createConfirmedInternAccount(client, {
-        fullName: params.fullName,
-        phone: params.phone,
-        phoneDigits: digits,
-        optionalEmail: params.optionalEmail || null,
-        programId: params.programId || app.program_id,
-        password: portalPassword,
-      })
-      userId = created.userId
-    }
-
-    await client.query(
-      `
-      update public.applications
-      set
-        intern_user_id = $1::uuid,
-        portal_login_id = $2,
-        credentials_provisioned_at = coalesce(credentials_provisioned_at, now()),
-        updated_at = now()
-      where id = $3::uuid
-      `,
-      [userId, loginId, params.applicationId]
-    )
-
-    await client.query('COMMIT')
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {})
-    throw err
-  } finally {
-    client.release()
+  if (error) {
+    throw new Error(error.message || 'Failed to provision intern portal credentials.')
   }
+
+  const payload = (data || {}) as {
+    user_id: string
+    already_registered: boolean
+    portal_password: string | null
+  }
+
+  const userId = payload.user_id
+  const alreadyRegistered = Boolean(payload.already_registered)
+  const portalPassword = payload.portal_password ?? null
 
   const whatsappMessage = buildCredentialsWhatsAppMessage({
     fullName: params.fullName,
@@ -506,19 +286,26 @@ export async function verifyAdminJwtFromRequest(request: Request) {
     return { ok: false as const, status: 401, error: 'Missing admin authorization token.' }
   }
 
-  const supabase = createServerSupabaseAnonClient()
+  const supabase = createServerSupabaseAnonClient(token)
   const { data, error } = await supabase.auth.getUser(token)
   if (error || !data?.user) {
     return { ok: false as const, status: 401, error: 'Invalid or expired admin session.' }
   }
 
-  const pool = getCrmPool()
-  const { rows } = await pool.query<{ role: string }>(
-    `select role::text as role from public.user_roles where user_id = $1::uuid`,
-    [data.user.id]
-  )
+  const { data: roleRows, error: roleError } = await supabase
+    .from('user_roles')
+    .select('role')
+    .eq('user_id', data.user.id)
 
-  const roles = rows.map((r) => r.role)
+  if (roleError) {
+    return {
+      ok: false as const,
+      status: 500,
+      error: roleError.message || 'Failed to verify admin permissions.',
+    }
+  }
+
+  const roles = (roleRows || []).map((r: { role: string }) => r.role)
   const allowed = roles.includes('super_admin') || roles.includes('manager')
   if (!allowed) {
     return {
@@ -528,206 +315,66 @@ export async function verifyAdminJwtFromRequest(request: Request) {
     }
   }
 
-  return { ok: true as const, user: data.user }
+  return { ok: true as const, user: data.user, accessToken: token }
 }
 
 export async function resetInternCredentialsForApplication(params: {
   applicationId: string
   portalOrigin: string
+  accessToken: string
 }) {
-  const pool = getCrmPool()
-  const client = await pool.connect()
-
-  let userId: string
-  let fullName: string
-  let digits: string
-  let rawPhone = ''
-  let loginId: string
-  let programTitle: string | null = null
-  let utrNumber: string | null = null
   const portalPassword = generatePortalPassword()
   const portalUrl = `${params.portalOrigin.replace(/\/$/, '')}/portal`
+  const supabase = createServerSupabaseAnonClient(params.accessToken)
 
-  try {
-    await client.query('BEGIN')
+  const { data, error } = await supabase.rpc('crm_admin_reset_intern_credentials', {
+    p_server_proof: getServerRpcProof(),
+    p_application_id: params.applicationId,
+    p_new_password: portalPassword,
+  })
 
-    const { rows } = await client.query<{
-      id: string
-      applicant_name: string
-      phone: string | null
-      email: string | null
-      program_id: string | null
-      payment_utr: string | null
-      intern_user_id: string | null
-      program_title: string | null
-    }>(
-      `
-      select
-        a.id,
-        a.applicant_name,
-        a.phone,
-        a.email,
-        a.program_id,
-        a.payment_utr,
-        a.intern_user_id,
-        p.title as program_title
-      from public.applications a
-      left join public.programs p on p.id = a.program_id
-      where a.id = $1::uuid
-      limit 1
-      `,
-      [params.applicationId]
-    )
+  if (error) {
+    throw new Error(error.message || 'Failed to reset intern credentials.')
+  }
 
-    const app = rows[0]
-    if (!app) {
-      throw new Error('Application not found.')
-    }
-
-    digits = normalizePhoneDigits(app.phone)
-    if (!digits || digits.length < 10) {
-      throw new Error('Candidate does not have a valid WhatsApp / mobile number recorded.')
-    }
-    rawPhone = app.phone || formatLoginMobile(digits)
-
-    fullName = app.applicant_name
-    programTitle = app.program_title
-    utrNumber = app.payment_utr
-    loginId = formatLoginMobile(digits)
-
-    let targetUserId = app.intern_user_id
-    if (!targetUserId) {
-      const existing = await findExistingInternUserByPhoneDigits(client, digits)
-      targetUserId = existing?.user_id || null
-    }
-
-    if (targetUserId) {
-      const { rows: userCheck } = await client.query<{ id: string; email: string }>(
-        `select id, email from auth.users where id = $1::uuid limit 1`,
-        [targetUserId]
-      )
-      if (userCheck[0]) {
-        userId = userCheck[0].id
-        await client.query(
-          `
-          update auth.users
-          set
-            encrypted_password = extensions.crypt($1, extensions.gen_salt('bf')),
-            email_confirmed_at = coalesce(email_confirmed_at, now()),
-            updated_at = now()
-          where id = $2::uuid
-          `,
-          [portalPassword, userId]
-        )
-        const batchId = await resolveDefaultBatchForProgram(client, app.program_id)
-        await client.query(
-          `
-          insert into public.interns (
-            user_id,
-            batch_id,
-            program_id,
-            full_name,
-            phone,
-            phone_digits,
-            auth_email,
-            status,
-            joined_at
-          ) values (
-            $1::uuid,
-            $2::uuid,
-            $3::uuid,
-            $4,
-            $5,
-            $6,
-            $7,
-            'active',
-            now()
-          )
-          on conflict (user_id) do update set
-            phone = coalesce(excluded.phone, public.interns.phone),
-            phone_digits = coalesce(excluded.phone_digits, public.interns.phone_digits),
-            auth_email = coalesce(public.interns.auth_email, excluded.auth_email),
-            program_id = coalesce(excluded.program_id, public.interns.program_id)
-          `,
-          [
-            userId,
-            batchId,
-            app.program_id,
-            fullName,
-            app.phone || loginId,
-            digits,
-            userCheck[0].email,
-          ]
-        )
-      } else {
-        const created = await createConfirmedInternAccount(client, {
-          fullName,
-          phone: app.phone || loginId,
-          phoneDigits: digits,
-          optionalEmail: app.email,
-          programId: app.program_id,
-          password: portalPassword,
-        })
-        userId = created.userId
-      }
-    } else {
-      const created = await createConfirmedInternAccount(client, {
-        fullName,
-        phone: app.phone || loginId,
-        phoneDigits: digits,
-        optionalEmail: app.email,
-        programId: app.program_id,
-        password: portalPassword,
-      })
-      userId = created.userId
-    }
-
-    await client.query(
-      `
-      update public.applications
-      set
-        intern_user_id = $1::uuid,
-        portal_login_id = $2,
-        credentials_provisioned_at = now(),
-        updated_at = now()
-      where id = $3::uuid
-      `,
-      [userId, loginId, params.applicationId]
-    )
-
-    await client.query('COMMIT')
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {})
-    throw err
-  } finally {
-    client.release()
+  const row = (data || {}) as {
+    user_id: string
+    full_name: string
+    raw_phone: string
+    phone_digits: string
+    login_id: string
+    program_title: string | null
+    utr_number: string | null
   }
 
   const whatsappMessage = buildCredentialsWhatsAppMessage({
-    fullName,
-    loginId,
+    fullName: row.full_name,
+    loginId: row.login_id,
     portalPassword,
-    programTitle,
-    utrNumber,
+    programTitle: row.program_title,
+    utrNumber: row.utr_number,
     portalUrl,
     isReset: true,
   })
-  const whatsappUrl = buildWhatsAppUrl(digits, whatsappMessage)
-  const { deliveryMode, apiError } = await dispatchAutomaticWhatsAppMessage(digits, whatsappMessage)
+  const whatsappUrl = buildWhatsAppUrl(row.phone_digits, whatsappMessage)
+  const { deliveryMode, apiError } = await dispatchAutomaticWhatsAppMessage(
+    row.phone_digits,
+    whatsappMessage
+  )
   const outboxId = await recordWhatsAppOutboxItem({
-    recipientName: fullName,
-    phone: rawPhone || loginId,
-    phoneDigits: digits,
+    recipientName: row.full_name,
+    phone: row.raw_phone || row.login_id,
+    phoneDigits: row.phone_digits,
     eventType: 'credentials_reset',
     messageText: whatsappMessage,
     deliveryMode,
     applicationId: params.applicationId,
-    referenceLabel: `${programTitle || 'Internship'}${utrNumber ? ` • UTR ${utrNumber}` : ''}`,
+    referenceLabel: `${row.program_title || 'Internship'}${row.utr_number ? ` • UTR ${row.utr_number}` : ''}`,
   }).catch(() => null)
 
   return {
-    userId,
-    loginId,
+    userId: row.user_id,
+    loginId: row.login_id,
     portalPassword,
     whatsappUrl,
     whatsappMessage,
@@ -740,7 +387,10 @@ export async function resetInternCredentialsForApplication(params: {
 export async function loginInternWithMobileOrEmail(identifier: string, password: string) {
   const trimmed = identifier.trim()
   if (!trimmed || !password) {
-    return { success: false as const, error: 'Please enter your Login ID (mobile number or email) and password.' }
+    return {
+      success: false as const,
+      error: 'Please enter your Login ID (mobile number or email) and password.',
+    }
   }
 
   const supabase = createServerSupabaseAnonClient()
@@ -767,26 +417,21 @@ export async function loginInternWithMobileOrEmail(identifier: string, password:
     }
   }
 
-  const pool = getCrmPool()
   const synthEmail = syntheticAuthEmailForDigits(digits)
-  const { rows } = await pool.query<{ email: string }>(
-    `
-    select distinct email from (
-      select u.email
-      from public.interns i
-      join auth.users u on u.id = i.user_id
-      where i.phone_digits = $1
-      union
-      select u.email
-      from auth.users u
-      where lower(u.email) = lower($2)
-    ) candidate_emails
-    where email is not null
-    `,
-    [digits, synthEmail]
+  const { data: emailRows, error: lookupError } = await supabase.rpc(
+    'crm_lookup_intern_auth_emails',
+    {
+      p_server_proof: getServerRpcProof(),
+      p_phone_digits: digits,
+      p_synth_email: synthEmail,
+    }
   )
 
-  for (const row of rows) {
+  if (lookupError) {
+    throw new Error(lookupError.message || 'Failed to look up intern account.')
+  }
+
+  for (const row of (emailRows || []) as Array<{ email: string }>) {
     const { data, error } = await supabase.auth.signInWithPassword({
       email: row.email,
       password,

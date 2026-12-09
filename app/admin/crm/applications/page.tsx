@@ -86,13 +86,13 @@ export default function CrmApplicationsPage() {
   // Offer Letter Modal
   const [offerModalApp, setOfferModalApp] = useState<Application | null>(null)
   const [generatingOffer, setGeneratingOffer] = useState(false)
-  const [createdOffer, setCreatedOffer] = useState<{ id: string; url: string } | null>(null)
+  const [createdOffer, setCreatedOffer] = useState<{ id: string; url: string; stipendAmount: number } | null>(null)
   const [copiedOfferLink, setCopiedOfferLink] = useState(false)
   const [offerForm, setOfferForm] = useState({
     roleTitle: 'Software Engineering Intern',
-    stipendAmount: 18000,
+    stipendAmount: '0',
     startDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10),
-    durationMonths: 3,
+    durationMonths: '3',
   })
 
   const fetchApplications = async () => {
@@ -170,15 +170,27 @@ export default function CrmApplicationsPage() {
     setCopiedOfferLink(false)
     setOfferForm({
       roleTitle: app.programs?.title ? `${app.programs.title} Intern` : 'Software Engineering Intern',
-      stipendAmount: 18000,
+      stipendAmount: '0',
       startDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10),
-      durationMonths: 3,
+      durationMonths: '3',
     })
   }
 
   const handleGenerateOfferSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!offerModalApp) return
+
+    const parsedStipend =
+      offerForm.stipendAmount.trim() === '' ? 0 : Number(offerForm.stipendAmount)
+    if (!Number.isFinite(parsedStipend) || parsedStipend < 0) {
+      alert('Please enter a valid non-negative stipend amount (0 for unpaid/incentive-based).')
+      return
+    }
+    const parsedDuration = Number(offerForm.durationMonths)
+    if (!Number.isFinite(parsedDuration) || parsedDuration < 1) {
+      alert('Please enter a valid tenure in months (at least 1).')
+      return
+    }
 
     setGeneratingOffer(true)
     try {
@@ -188,15 +200,19 @@ export default function CrmApplicationsPage() {
         phone: offerModalApp.phone || '',
         email: offerModalApp.email,
         roleTitle: offerForm.roleTitle,
-        stipendAmount: Number(offerForm.stipendAmount),
+        stipendAmount: parsedStipend,
         startDate: offerForm.startDate,
-        durationMonths: Number(offerForm.durationMonths),
+        durationMonths: parsedDuration,
       })
 
       const origin = getPublicSiteUrl(typeof window !== 'undefined' ? window.location.origin : undefined)
       const url = `${origin}/offer/${offer.id}`
 
-      setCreatedOffer({ id: offer.id, url })
+      setCreatedOffer({
+        id: offer.id,
+        url,
+        stipendAmount: Number(offer.stipend_amount ?? parsedStipend),
+      })
       setApplications((prev) =>
         prev.map((a) => (a.id === offerModalApp.id ? { ...a, status: 'offer' } : a))
       )
@@ -835,7 +851,13 @@ export default function CrmApplicationsPage() {
                   <CheckCircle2 size={36} className="mx-auto text-emerald-400 mb-2" />
                   <h4 className="text-sm font-bold text-emerald-300">Offer Letter Dispatched!</h4>
                   <p className="mt-1 text-xs text-[#d0ccda]">
-                    The appointment letter for <strong className="text-white">{offerModalApp.applicant_name}</strong> has been generated with status <span className="text-emerald-400 font-bold">issued</span>.
+                    The appointment letter for <strong className="text-white">{offerModalApp.applicant_name}</strong> has been generated with status <span className="text-emerald-400 font-bold">issued</span> (Stipend:{' '}
+                    <span className="font-bold text-white">
+                      {createdOffer.stipendAmount > 0
+                        ? `₹${createdOffer.stipendAmount.toLocaleString('en-IN')}/month`
+                        : '₹0 / month (Performance Incentives)'}
+                    </span>
+                    ).
                   </p>
                 </div>
 
@@ -921,11 +943,14 @@ export default function CrmApplicationsPage() {
                     </label>
                     <input
                       type="number"
+                      min={0}
+                      step={1}
                       required
                       value={offerForm.stipendAmount}
-                      onChange={(e) => setOfferForm({ ...offerForm, stipendAmount: Number(e.target.value) })}
+                      onChange={(e) => setOfferForm({ ...offerForm, stipendAmount: e.target.value })}
                       className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
                     />
+                    <p className="mt-1 text-[10px] text-[#808095]">Set 0 for unpaid / incentive-based.</p>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">
@@ -933,9 +958,11 @@ export default function CrmApplicationsPage() {
                     </label>
                     <input
                       type="number"
+                      min={1}
+                      step={1}
                       required
                       value={offerForm.durationMonths}
-                      onChange={(e) => setOfferForm({ ...offerForm, durationMonths: Number(e.target.value) })}
+                      onChange={(e) => setOfferForm({ ...offerForm, durationMonths: e.target.value })}
                       className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
                     />
                   </div>

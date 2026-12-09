@@ -78,8 +78,11 @@ export function buildCredentialsWhatsAppMessage(params: {
   programTitle?: string | null
   utrNumber?: string | null
   portalUrl: string
+  offerUrl?: string | null
+  batchName?: string | null
   alreadyRegistered?: boolean
   isReset?: boolean
+  isDirectHire?: boolean
 }): string {
   const track = params.programTitle || 'DS Softwares Internship'
   const utrPart = params.utrNumber ? ` (UTR: ${params.utrNumber} — Verifying)` : ''
@@ -97,20 +100,33 @@ export function buildCredentialsWhatsAppMessage(params: {
     ].join('\n')
   }
 
-  const header = params.isReset
-    ? `Hi ${params.fullName}, here are your updated *DS Softwares Intern Portal* credentials:`
-    : `Hi ${params.fullName}, thank you for applying to *${track}* at *DS Softwares Agency*${utrPart}!`
+  let header = `Hi ${params.fullName}, thank you for applying to *${track}* at *DS Softwares Agency*${utrPart}!`
+  if (params.isReset) {
+    header = `Hi ${params.fullName}, here are your updated *DS Softwares Intern Portal* credentials:`
+  } else if (params.isDirectHire) {
+    const cohortLine = params.batchName ? ` (${params.batchName})` : ''
+    header = `Hi ${params.fullName}, welcome to *DS Softwares Agency*! You have been onboarded to *${track}*${cohortLine}.`
+  }
 
-  return [
+  const lines = [
     header,
     ``,
     `Your Intern Portal account is now active:`,
     `• *Portal Link*: ${params.portalUrl}`,
     `• *Login ID (Registered Mobile)*: ${params.loginId}`,
     `• *Password*: ${params.portalPassword}`,
+  ]
+
+  if (params.offerUrl) {
+    lines.push(`• *Official Offer Letter*: ${params.offerUrl}`)
+  }
+
+  lines.push(
     ``,
-    `All payment verification updates, Offer Letter, Training Schedule & LOR/LOC certificates will be sent to this registered WhatsApp number only.`,
-  ].join('\n')
+    `All sprint tasks, standups, Offer Letter, Training Schedule & LOR/LOC certificate updates will be sent to this registered WhatsApp number only.`
+  )
+
+  return lines.join('\n')
 }
 
 export async function dispatchAutomaticWhatsAppMessage(
@@ -197,6 +213,65 @@ async function recordWhatsAppOutboxItem(params: {
   return (data as string) || null
 }
 
+/**
+ * Shared dispatch & outbox logging tail for credential provisioning/reset flows.
+ */
+async function dispatchCredentialsNotification(params: {
+  fullName: string
+  rawPhone: string
+  digits: string
+  loginId: string
+  portalPassword: string | null
+  programTitle?: string | null
+  utrNumber?: string | null
+  portalUrl: string
+  offerUrl?: string | null
+  batchName?: string | null
+  alreadyRegistered?: boolean
+  isReset?: boolean
+  isDirectHire?: boolean
+  eventType: 'credentials_issued' | 'credentials_reset' | 'application_received'
+  applicationId?: string | null
+  referenceLabel?: string | null
+}) {
+  const whatsappMessage = buildCredentialsWhatsAppMessage({
+    fullName: params.fullName,
+    loginId: params.loginId,
+    portalPassword: params.portalPassword,
+    programTitle: params.programTitle,
+    utrNumber: params.utrNumber,
+    portalUrl: params.portalUrl,
+    offerUrl: params.offerUrl,
+    batchName: params.batchName,
+    alreadyRegistered: params.alreadyRegistered,
+    isReset: params.isReset,
+    isDirectHire: params.isDirectHire,
+  })
+  const whatsappUrl = buildWhatsAppUrl(params.digits, whatsappMessage)
+  const { deliveryMode, apiError } = await dispatchAutomaticWhatsAppMessage(
+    params.digits,
+    whatsappMessage
+  )
+  const outboxId = await recordWhatsAppOutboxItem({
+    recipientName: params.fullName,
+    phone: params.rawPhone,
+    phoneDigits: params.digits,
+    eventType: params.eventType,
+    messageText: whatsappMessage,
+    deliveryMode,
+    applicationId: params.applicationId || null,
+    referenceLabel: params.referenceLabel || null,
+  }).catch(() => null)
+
+  return {
+    whatsappUrl,
+    whatsappMessage,
+    deliveryMode,
+    apiError: apiError || null,
+    outboxId,
+  }
+}
+
 export async function provisionInternOnApply(params: {
   applicationId: string
   fullName: string
@@ -244,42 +319,34 @@ export async function provisionInternOnApply(params: {
   const alreadyRegistered = Boolean(payload.already_registered)
   const portalPassword = payload.portal_password ?? null
 
-  const whatsappMessage = buildCredentialsWhatsAppMessage({
+  const dispatch = await dispatchCredentialsNotification({
     fullName: params.fullName,
+    rawPhone: params.phone,
+    digits,
     loginId,
     portalPassword,
     programTitle: params.programTitle,
     utrNumber: params.utrNumber,
     portalUrl,
     alreadyRegistered,
-  })
-  const whatsappUrl = buildWhatsAppUrl(digits, whatsappMessage)
-  const { deliveryMode, apiError } = await dispatchAutomaticWhatsAppMessage(digits, whatsappMessage)
-  const outboxId = await recordWhatsAppOutboxItem({
-    recipientName: params.fullName,
-    phone: params.phone,
-    phoneDigits: digits,
     eventType: alreadyRegistered ? 'application_received' : 'credentials_issued',
-    messageText: whatsappMessage,
-    deliveryMode,
     applicationId: params.applicationId,
     referenceLabel: `${params.programTitle || 'Internship'} • UTR ${params.utrNumber.trim().toUpperCase()}`,
-  }).catch(() => null)
+  })
 
   return {
     alreadyRegistered,
     userId,
     loginId,
     portalPassword,
-    whatsappUrl,
-    whatsappMessage,
-    deliveryMode,
-    apiError: apiError || null,
-    outboxId,
+    ...dispatch,
   }
 }
 
-export async function verifyAdminJwtFromRequest(request: Request) {
+export async function verifyAdminJwtFromRequest(
+  request: Request,
+  allowedRoles: string[] = ['super_admin', 'manager']
+) {
   const authHeader = request.headers.get('authorization') || ''
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
   if (!token) {
@@ -306,16 +373,16 @@ export async function verifyAdminJwtFromRequest(request: Request) {
   }
 
   const roles = (roleRows || []).map((r: { role: string }) => r.role)
-  const allowed = roles.includes('super_admin') || roles.includes('manager')
+  const allowed = roles.some((r) => allowedRoles.includes(r))
   if (!allowed) {
     return {
       ok: false as const,
       status: 403,
-      error: 'Only Super Admin or Manager can provision or reset intern credentials.',
+      error: `Insufficient permissions. Required role: ${allowedRoles.join(' / ')}.`,
     }
   }
 
-  return { ok: true as const, user: data.user, accessToken: token }
+  return { ok: true as const, user: data.user, roles, accessToken: token }
 }
 
 export async function resetInternCredentialsForApplication(params: {
@@ -347,41 +414,230 @@ export async function resetInternCredentialsForApplication(params: {
     utr_number: string | null
   }
 
-  const whatsappMessage = buildCredentialsWhatsAppMessage({
+  const dispatch = await dispatchCredentialsNotification({
     fullName: row.full_name,
+    rawPhone: row.raw_phone || row.login_id,
+    digits: row.phone_digits,
     loginId: row.login_id,
     portalPassword,
     programTitle: row.program_title,
     utrNumber: row.utr_number,
     portalUrl,
     isReset: true,
-  })
-  const whatsappUrl = buildWhatsAppUrl(row.phone_digits, whatsappMessage)
-  const { deliveryMode, apiError } = await dispatchAutomaticWhatsAppMessage(
-    row.phone_digits,
-    whatsappMessage
-  )
-  const outboxId = await recordWhatsAppOutboxItem({
-    recipientName: row.full_name,
-    phone: row.raw_phone || row.login_id,
-    phoneDigits: row.phone_digits,
     eventType: 'credentials_reset',
-    messageText: whatsappMessage,
-    deliveryMode,
     applicationId: params.applicationId,
     referenceLabel: `${row.program_title || 'Internship'}${row.utr_number ? ` • UTR ${row.utr_number}` : ''}`,
-  }).catch(() => null)
+  })
 
   return {
     userId: row.user_id,
     loginId: row.login_id,
     portalPassword,
-    whatsappUrl,
-    whatsappMessage,
-    deliveryMode,
-    apiError: apiError || null,
-    outboxId,
+    ...dispatch,
   }
+}
+
+export async function resetInternCredentialsByUser(params: {
+  userId: string
+  portalOrigin: string
+  accessToken: string
+}) {
+  const portalPassword = generatePortalPassword()
+  const portalUrl = `${params.portalOrigin.replace(/\/$/, '')}/portal`
+  const supabase = createServerSupabaseAnonClient(params.accessToken)
+
+  const { data, error } = await supabase.rpc('crm_admin_reset_intern_password_by_user', {
+    p_server_proof: getServerRpcProof(),
+    p_user_id: params.userId,
+    p_new_password: portalPassword,
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Failed to reset intern credentials.')
+  }
+
+  const row = (data || {}) as {
+    user_id: string
+    full_name: string
+    raw_phone: string
+    phone_digits: string
+    login_id: string
+    program_title: string | null
+    application_id: string | null
+  }
+
+  const dispatch = await dispatchCredentialsNotification({
+    fullName: row.full_name,
+    rawPhone: row.raw_phone || row.login_id,
+    digits: row.phone_digits,
+    loginId: row.login_id,
+    portalPassword,
+    programTitle: row.program_title,
+    portalUrl,
+    isReset: true,
+    eventType: 'credentials_reset',
+    applicationId: row.application_id,
+    referenceLabel: `${row.program_title || 'Intern Portal'} • Credentials Reset`,
+  })
+
+  return {
+    userId: row.user_id,
+    loginId: row.login_id,
+    portalPassword,
+    ...dispatch,
+  }
+}
+
+export async function hireInternDirectly(params: {
+  fullName: string
+  phone: string
+  optionalEmail?: string | null
+  programId?: string | null
+  batchId?: string | null
+  teamId?: string | null
+  status?: 'active' | 'completed' | 'terminated' | 'on_leave'
+  roleTitle?: string | null
+  monthlyStipend?: number | null
+  durationMonths?: number | null
+  startDate?: string | null
+  issueOffer?: boolean
+  portalOrigin: string
+  accessToken: string
+}) {
+  const digits = normalizePhoneDigits(params.phone)
+  if (!digits || digits.length < 10) {
+    throw new Error('Valid 10-digit WhatsApp / mobile number is required.')
+  }
+
+  const portalPassword = generatePortalPassword()
+  const portalUrl = `${params.portalOrigin.replace(/\/$/, '')}/portal`
+  const supabase = createServerSupabaseAnonClient(params.accessToken)
+
+  const { data, error } = await supabase.rpc('crm_admin_direct_hire_intern', {
+    p_server_proof: getServerRpcProof(),
+    p_full_name: params.fullName.trim(),
+    p_phone: params.phone.trim(),
+    p_phone_digits: digits,
+    p_optional_email: params.optionalEmail?.trim() || null,
+    p_program_id: params.programId || null,
+    p_batch_id: params.batchId || null,
+    p_team_id: params.teamId || null,
+    p_status: params.status || 'active',
+    p_role_title: params.roleTitle?.trim() || 'Software Engineering Intern',
+    p_monthly_stipend:
+      params.monthlyStipend !== undefined && params.monthlyStipend !== null
+        ? Math.max(0, Number(params.monthlyStipend))
+        : null,
+    p_duration_months:
+      params.durationMonths && Number(params.durationMonths) > 0
+        ? Math.round(Number(params.durationMonths))
+        : 3,
+    p_start_date: params.startDate || null,
+    p_issue_offer: Boolean(params.issueOffer),
+    p_generated_password: portalPassword,
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Failed to hire and provision intern.')
+  }
+
+  const payload = (data || {}) as {
+    user_id: string
+    login_id: string
+    phone_digits: string
+    auth_email: string
+    already_existed: boolean
+    offer_id: string | null
+    program_title: string | null
+    batch_name: string | null
+    team_name: string | null
+  }
+
+  const offerUrl = payload.offer_id
+    ? `${params.portalOrigin.replace(/\/$/, '')}/offer/${payload.offer_id}`
+    : null
+
+  const dispatch = await dispatchCredentialsNotification({
+    fullName: params.fullName.trim(),
+    rawPhone: params.phone.trim(),
+    digits: payload.phone_digits,
+    loginId: payload.login_id,
+    portalPassword,
+    programTitle: payload.program_title || params.roleTitle,
+    portalUrl,
+    offerUrl,
+    batchName: payload.batch_name,
+    isDirectHire: true,
+    eventType: 'credentials_issued',
+    referenceLabel: `${payload.program_title || 'Direct Hire'}${payload.batch_name ? ` • ${payload.batch_name}` : ''}`,
+  })
+
+  return {
+    userId: payload.user_id,
+    loginId: payload.login_id,
+    authEmail: payload.auth_email,
+    portalPassword,
+    alreadyExisted: Boolean(payload.already_existed),
+    offerId: payload.offer_id,
+    offerUrl,
+    programTitle: payload.program_title,
+    batchName: payload.batch_name,
+    teamName: payload.team_name,
+    ...dispatch,
+  }
+}
+
+export async function listInternsOverview(accessToken: string) {
+  const supabase = createServerSupabaseAnonClient(accessToken)
+  const { data, error } = await supabase.rpc('crm_admin_list_interns_overview', {
+    p_server_proof: getServerRpcProof(),
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Failed to load intern directory.')
+  }
+  return Array.isArray(data) ? data : []
+}
+
+export async function getInternDossier(userId: string, accessToken: string) {
+  const supabase = createServerSupabaseAnonClient(accessToken)
+  const { data, error } = await supabase.rpc('crm_admin_get_intern_dossier', {
+    p_server_proof: getServerRpcProof(),
+    p_user_id: userId,
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Failed to fetch intern 360 profile.')
+  }
+  return data
+}
+
+export async function updateInternRecord(params: {
+  userId: string
+  fullName?: string
+  phone?: string
+  programId?: string | null
+  batchId?: string | null
+  teamId?: string | null
+  status?: 'active' | 'completed' | 'terminated' | 'on_leave'
+  accessToken: string
+}) {
+  const supabase = createServerSupabaseAnonClient(params.accessToken)
+  const { data, error } = await supabase.rpc('crm_admin_update_intern', {
+    p_server_proof: getServerRpcProof(),
+    p_user_id: params.userId,
+    p_full_name: params.fullName ?? '',
+    p_phone: params.phone ?? '',
+    p_program_id: params.programId ?? null,
+    p_batch_id: params.batchId ?? null,
+    p_team_id: params.teamId ?? null,
+    p_status: params.status ?? '',
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Failed to update intern profile.')
+  }
+  return data
 }
 
 export async function loginInternWithMobileOrEmail(identifier: string, password: string) {

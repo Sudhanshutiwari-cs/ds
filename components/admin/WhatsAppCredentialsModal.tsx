@@ -20,11 +20,11 @@ export function WhatsAppCredentialsModal({
   onClose,
 }: WhatsAppCredentialsModalProps) {
   const { adminName, adminRole, refreshPendingWhatsApp } = useAdmin()
-  const [copiedField, setCopiedField] = useState<'id' | 'password' | null>(null)
+  const [copiedField, setCopiedField] = useState<'id' | 'password' | 'offer' | null>(null)
 
   if (!credentials) return null
 
-  const copyValue = (field: 'id' | 'password', value: string) => {
+  const copyValue = (field: 'id' | 'password' | 'offer', value: string) => {
     navigator.clipboard.writeText(value)
     setCopiedField(field)
     setTimeout(() => setCopiedField(null), 2000)
@@ -83,6 +83,30 @@ export function WhatsAppCredentialsModal({
                   title="Copy Password"
                 >
                   {copiedField === 'password' ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {credentials.offerUrl && (
+            <div className="flex items-center justify-between gap-2 border-t border-[#2a2a35] pt-2.5">
+              <span className="text-[#a0a0b0]">Offer Letter Link:</span>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={credentials.offerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="max-w-[190px] truncate font-mono text-[11px] font-bold text-[#c8b4ff] underline hover:text-white"
+                >
+                  {credentials.offerUrl}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => copyValue('offer', credentials.offerUrl || '')}
+                  className="rounded p-1 text-[#a0a0b0] hover:bg-white/10 hover:text-white"
+                  title="Copy Offer Link"
+                >
+                  {copiedField === 'offer' ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
                 </button>
               </div>
             </div>

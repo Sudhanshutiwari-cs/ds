@@ -154,8 +154,16 @@ export default function CandidateOfferLetterPage() {
                 <div>
                   <span className="text-[10px] uppercase font-bold text-[#8e8a99] block">Remuneration / Stipend</span>
                   <span className="text-base font-black text-emerald-400 mt-1 block">
-                    ₹{Number(offer.stipend_amount).toLocaleString('en-IN')}{' '}
-                    <span className="text-xs font-normal text-[#8e8a99]">/ month</span>
+                    {Number(offer.stipend_amount) > 0 ? (
+                      <>
+                        ₹{Number(offer.stipend_amount).toLocaleString('en-IN')}{' '}
+                        <span className="text-xs font-normal text-[#8e8a99]">/ month</span>
+                      </>
+                    ) : (
+                      <>
+                        ₹0 <span className="text-xs font-normal text-[#8e8a99]">/ month (Performance Incentives)</span>
+                      </>
+                    )}
                   </span>
                 </div>
                 <div>

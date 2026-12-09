@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
+  resetInternCredentialsByUser,
   resetInternCredentialsForApplication,
   verifyAdminJwtFromRequest,
 } from '@/lib/server-crm-db'
@@ -14,17 +15,28 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json()
     const applicationId = body?.applicationId ? String(body.applicationId) : ''
-    if (!applicationId) {
-      return NextResponse.json({ error: 'applicationId is required.' }, { status: 400 })
+    const userId = body?.userId ? String(body.userId) : ''
+
+    if (!applicationId && !userId) {
+      return NextResponse.json(
+        { error: 'Either applicationId or userId is required.' },
+        { status: 400 }
+      )
     }
 
     const portalOrigin = getPublicSiteUrl(request.nextUrl.origin)
 
-    const result = await resetInternCredentialsForApplication({
-      applicationId,
-      portalOrigin,
-      accessToken: auth.accessToken,
-    })
+    const result = userId
+      ? await resetInternCredentialsByUser({
+          userId,
+          portalOrigin,
+          accessToken: auth.accessToken,
+        })
+      : await resetInternCredentialsForApplication({
+          applicationId,
+          portalOrigin,
+          accessToken: auth.accessToken,
+        })
 
     return NextResponse.json({ success: true, ...result })
   } catch (err: any) {

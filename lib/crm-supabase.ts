@@ -740,6 +740,9 @@ export async function fetchInterns(filters?: { batchId?: string; teamId?: string
   try {
     let query = crmSupabase.from('interns').select(`
       *,
+      programs (
+        title
+      ),
       batches (
         name,
         programs (
@@ -1904,6 +1907,17 @@ export async function generateOfferLetter(data: {
   startDate: string
   durationMonths?: number
 }) {
+  const normalizedStipend =
+    typeof data.stipendAmount === 'number' && Number.isFinite(data.stipendAmount)
+      ? Math.max(0, Math.round(data.stipendAmount))
+      : 0
+  const normalizedDuration =
+    typeof data.durationMonths === 'number' &&
+    Number.isFinite(data.durationMonths) &&
+    data.durationMonths > 0
+      ? Math.round(data.durationMonths)
+      : 3
+
   const { data: offer, error } = await crmSupabase
     .from('offer_letters')
     .insert([
@@ -1914,10 +1928,10 @@ export async function generateOfferLetter(data: {
         email: data.email || null,
         role_title: data.roleTitle || 'Software Engineering Intern',
         department: 'Engineering',
-        stipend_amount: data.stipendAmount || 18000,
+        stipend_amount: normalizedStipend,
         currency: 'INR',
         start_date: data.startDate,
-        duration_months: data.durationMonths || 3,
+        duration_months: normalizedDuration,
         status: 'issued',
       },
     ])
@@ -1982,18 +1996,41 @@ export async function acceptOfferLetter(offerId: string, signatureName: string) 
 
   if (error) throw error
 
-  // Onboard intern automatically if not already onboarded
-  const randomUserId = crypto.randomUUID()
-  await crmSupabase
-    .from('interns')
-    .insert([
+  // Link or onboard intern only if no matching intern record already exists
+  let existingUserId: string | null = null
+  if (offer.application_id) {
+    const { data: appRow } = await crmSupabase
+      .from('applications')
+      .select('intern_user_id')
+      .eq('id', offer.application_id)
+      .maybeSingle()
+    existingUserId = appRow?.intern_user_id || null
+  }
+  if (!existingUserId && offer.phone) {
+    const digits = normalizePhoneDigits(offer.phone)
+    if (digits) {
+      const { data: existingIntern } = await crmSupabase
+        .from('interns')
+        .select('user_id')
+        .eq('phone_digits', digits)
+        .maybeSingle()
+      existingUserId = existingIntern?.user_id || null
+    }
+  }
+
+  if (!existingUserId) {
+    const digits = normalizePhoneDigits(offer.phone)
+    const randomUserId = crypto.randomUUID()
+    await crmSupabase.from('interns').insert([
       {
         user_id: randomUserId,
         full_name: offer.applicant_name,
+        phone: offer.phone || null,
+        phone_digits: digits || null,
         status: 'active',
       },
     ])
-    .select()
+  }
 
   return offer
 }
@@ -2936,7 +2973,8 @@ export async function verifyApplicationPayment(
    ========================================================================== */
 
 export interface ProvisionedInternCredentials {
-  alreadyRegistered: boolean
+  alreadyRegistered?: boolean
+  alreadyExisted?: boolean
   userId: string
   loginId: string
   portalPassword: string | null
@@ -2945,6 +2983,34 @@ export interface ProvisionedInternCredentials {
   deliveryMode: 'api_sent' | 'wa_link'
   apiError?: string | null
   outboxId?: string | null
+  offerId?: string | null
+  offerUrl?: string | null
+}
+
+async function callAuthenticatedInternApi<T>(
+  path: string,
+  options: { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown; role?: string } = {}
+): Promise<T> {
+  await ensureCrmLeadershipAuth(options.role)
+  const { data: sessionData } = await crmSupabase.auth.getSession()
+  const token = sessionData?.session?.access_token
+  if (!token) {
+    throw new Error('Admin session token is unavailable. Please re-sign in.')
+  }
+
+  const resp = await fetch(path, {
+    method: options.method || 'GET',
+    headers: {
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      Authorization: `Bearer ${token}`,
+    },
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  })
+  const payload = await resp.json().catch(() => ({}))
+  if (!resp.ok || !payload?.success) {
+    throw new Error(payload?.error || 'Intern CRM request failed.')
+  }
+  return payload as T
 }
 
 export async function provisionInternCredentialsForApplication(input: {
@@ -2972,26 +3038,166 @@ export async function adminResetInternCredentials(
   applicationId: string,
   role?: string
 ): Promise<ProvisionedInternCredentials> {
-  await ensureCrmLeadershipAuth(role)
-  const { data: sessionData } = await crmSupabase.auth.getSession()
-  const token = sessionData?.session?.access_token
-  if (!token) {
-    throw new Error('Admin session token is unavailable. Please re-sign in.')
-  }
+  return callAuthenticatedInternApi<ProvisionedInternCredentials>(
+    '/api/interns/reset-credentials',
+    { method: 'POST', body: { applicationId }, role }
+  )
+}
 
-  const resp = await fetch('/api/interns/reset-credentials', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ applicationId }),
-  })
-  const payload = await resp.json().catch(() => ({}))
-  if (!resp.ok || !payload?.success) {
-    throw new Error(payload?.error || 'Failed to generate intern credentials.')
+export async function adminResetInternCredentialsByUser(
+  userId: string,
+  role?: string
+): Promise<ProvisionedInternCredentials> {
+  return callAuthenticatedInternApi<ProvisionedInternCredentials>(
+    '/api/interns/reset-credentials',
+    { method: 'POST', body: { userId }, role }
+  )
+}
+
+export interface InternOverviewItem {
+  user_id: string
+  full_name: string
+  phone: string | null
+  phone_digits: string | null
+  portal_login_id: string | null
+  auth_email: string | null
+  has_portal_account: boolean
+  last_sign_in_at: string | null
+  contact_email: string | null
+  status: 'active' | 'completed' | 'terminated' | 'on_leave'
+  joined_at: string | null
+  created_at: string
+  program_id: string | null
+  program_title: string | null
+  batch_id: string | null
+  batch_name: string | null
+  team_id: string | null
+  team_name: string | null
+  xp: number
+  level: number
+  streak_days: number
+  tier: string
+  total_tasks: number
+  done_tasks: number
+  certificates_count: number
+  standups_count: number
+  application_status: string | null
+  payment_status: string | null
+  monthly_stipend: number | null
+}
+
+export interface InternDossier {
+  canViewPayroll: boolean
+  profile: {
+    user_id: string
+    full_name: string
+    phone: string | null
+    phone_digits: string | null
+    portal_login_id: string | null
+    auth_email: string | null
+    has_portal_account: boolean
+    last_sign_in_at: string | null
+    contact_email: string | null
+    status: 'active' | 'completed' | 'terminated' | 'on_leave'
+    joined_at: string | null
+    created_at: string
+    program_id: string | null
+    program_title: string | null
+    batch_id: string | null
+    batch_name: string | null
+    batch_start_date: string | null
+    batch_end_date: string | null
+    team_id: string | null
+    team_name: string | null
   }
-  return payload as ProvisionedInternCredentials
+  gamification: {
+    xp: number
+    level: number
+    streak_days: number
+    badges: string[]
+    tier: string
+  } | null
+  applications: any[]
+  offers: any[]
+  tasks: any[]
+  codeReviews: any[]
+  milestoneReviews: any[]
+  mentorshipSessions: any[]
+  standups: any[]
+  leaves: any[]
+  learningProgress: any[]
+  salaryStructure: any | null
+  payslips: any[]
+  certificates: any[]
+  whatsappMessages: any[]
+}
+
+export interface DirectHireInternInput {
+  fullName: string
+  phone: string
+  email?: string | null
+  programId?: string | null
+  batchId?: string | null
+  teamId?: string | null
+  status?: 'active' | 'completed' | 'terminated' | 'on_leave'
+  roleTitle?: string | null
+  monthlyStipend?: number | null
+  durationMonths?: number | null
+  startDate?: string | null
+  issueOffer?: boolean
+}
+
+export interface DirectHireInternResult extends ProvisionedInternCredentials {
+  authEmail?: string
+  programTitle?: string | null
+  batchName?: string | null
+  teamName?: string | null
+}
+
+export async function fetchInternsOverview(role?: string): Promise<InternOverviewItem[]> {
+  const payload = await callAuthenticatedInternApi<{ interns: InternOverviewItem[] }>(
+    '/api/interns',
+    { method: 'GET', role }
+  )
+  return payload.interns || []
+}
+
+export async function fetchInternDossier(userId: string, role?: string): Promise<InternDossier> {
+  const payload = await callAuthenticatedInternApi<{ dossier: InternDossier }>(
+    `/api/interns/${userId}`,
+    { method: 'GET', role }
+  )
+  return payload.dossier
+}
+
+export async function hireInternDirectlyClient(
+  input: DirectHireInternInput,
+  role?: string
+): Promise<DirectHireInternResult> {
+  return callAuthenticatedInternApi<DirectHireInternResult>('/api/interns/hire', {
+    method: 'POST',
+    body: input,
+    role,
+  })
+}
+
+export async function updateInternProfileClient(
+  userId: string,
+  updates: {
+    fullName?: string
+    phone?: string
+    programId?: string | null
+    batchId?: string | null
+    teamId?: string | null
+    status?: 'active' | 'completed' | 'terminated' | 'on_leave'
+  },
+  role?: string
+) {
+  return callAuthenticatedInternApi<{ updated: unknown }>(`/api/interns/${userId}`, {
+    method: 'PATCH',
+    body: updates,
+    role,
+  })
 }
 
 /* ==========================================================================

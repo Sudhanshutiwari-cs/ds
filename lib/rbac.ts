@@ -12,6 +12,7 @@ export type AdminPermission =
   | 'contacts:manage'
   | 'contacts:export'
   | 'crm:applications:manage'
+  | 'crm:interns:hire'
   | 'crm:payments:manage'
   | 'crm:batches:manage'
   | 'crm:squads:manage'
@@ -140,6 +141,7 @@ const ROLE_PERMISSIONS: Record<AppRole, AdminPermission[]> = {
     'contacts:manage',
     'contacts:export',
     'crm:applications:manage',
+    'crm:interns:hire',
     'crm:payments:manage',
     'crm:batches:manage',
     'crm:squads:manage',
@@ -164,6 +166,7 @@ const ROLE_PERMISSIONS: Record<AppRole, AdminPermission[]> = {
     'contacts:manage',
     'contacts:export',
     'crm:applications:manage',
+    'crm:interns:hire',
     'crm:payments:manage',
     'crm:batches:manage',
     'crm:squads:manage',
@@ -215,6 +218,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, string[]> = {
     '/admin/contacts',
     '/admin/settings',
     '/admin/crm/applications',
+    '/admin/crm/interns',
     '/admin/crm/payments',
     '/admin/crm/whatsapp-outbox',
     '/admin/crm/batches',
@@ -234,6 +238,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, string[]> = {
     '/admin',
     '/admin/contacts',
     '/admin/crm/applications',
+    '/admin/crm/interns',
     '/admin/crm/payments',
     '/admin/crm/whatsapp-outbox',
     '/admin/crm/batches',
@@ -250,6 +255,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, string[]> = {
   ],
   batch_leader: [
     '/admin',
+    '/admin/crm/interns',
     '/admin/crm/batches',
     '/admin/crm/tasks',
     '/admin/crm/standups',
@@ -259,6 +265,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, string[]> = {
   ],
   team_leader: [
     '/admin',
+    '/admin/crm/interns',
     '/admin/crm/tasks',
     '/admin/crm/reviews',
     '/admin/crm/standups',
@@ -342,6 +349,9 @@ export function getRequiredRolesLabel(pathname: string): string {
   }
   if (cleanPath.startsWith('/admin/crm/reviews') || cleanPath.startsWith('/admin/crm/evaluations')) {
     return 'Tech Lead, Operations Manager, or Super Admin'
+  }
+  if (cleanPath.startsWith('/admin/crm/interns')) {
+    return 'Team Lead, Batch Leader, Operations Manager, or Super Admin'
   }
   return 'Authorized Leadership Role'
 }

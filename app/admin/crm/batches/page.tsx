@@ -26,13 +26,15 @@ import {
   createTeam,
   fetchInterns,
   assignIntern,
-  onboardIntern,
   Batch,
   Team,
   Intern,
   Program,
+  ProvisionedInternCredentials,
 } from '@/lib/crm-supabase'
 import { useAdmin } from '@/components/admin/AdminContext'
+import { DirectHireInternModal } from '@/components/admin/DirectHireInternModal'
+import { WhatsAppCredentialsModal } from '@/components/admin/WhatsAppCredentialsModal'
 
 export default function BatchesTeamsPage() {
   const { hasPermission } = useAdmin()
@@ -52,6 +54,10 @@ export default function BatchesTeamsPage() {
   const [isInternModalOpen, setIsInternModalOpen] = useState(false)
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false)
   const [selectedInternForAssign, setSelectedInternForAssign] = useState<Intern | null>(null)
+  const [credsModal, setCredsModal] = useState<{
+    applicantName: string
+    credentials: ProvisionedInternCredentials
+  } | null>(null)
 
   // Form states
   const [batchForm, setBatchForm] = useState({
@@ -63,12 +69,6 @@ export default function BatchesTeamsPage() {
   const [teamForm, setTeamForm] = useState({
     name: '',
     batchId: '',
-  })
-  const [internForm, setInternForm] = useState({
-    fullName: '',
-    phone: '',
-    batchId: '',
-    teamId: '',
   })
   const [assignForm, setAssignForm] = useState({
     batchId: '',
@@ -173,33 +173,6 @@ export default function BatchesTeamsPage() {
       await loadData()
     } catch (err: any) {
       alert('Error creating team: ' + (err.message || err))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  // Handle Intern Onboarding
-  const handleCreateIntern = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!canManageBatches) {
-      alert('Permission denied: Only Operations Manager or Super Admin can onboard new interns.')
-      return
-    }
-    if (!internForm.fullName) return
-    setSaving(true)
-    try {
-      await onboardIntern({
-        fullName: internForm.fullName,
-        phone: internForm.phone,
-        batchId: internForm.batchId || undefined,
-        teamId: internForm.teamId || undefined,
-      })
-
-      setIsInternModalOpen(false)
-      setInternForm({ fullName: '', phone: '', batchId: '', teamId: '' })
-      await loadData()
-    } catch (err: any) {
-      alert('Error onboarding intern: ' + (err.message || err))
     } finally {
       setSaving(false)
     }
@@ -750,94 +723,27 @@ export default function BatchesTeamsPage() {
         </div>
       )}
 
-      {/* MODAL 3: ONBOARD INTERN */}
-      {canManageBatches && isInternModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-[#3a3545] bg-[#131318] p-6 shadow-2xl">
-            <div className="flex items-center justify-between pb-4 border-b border-[#2a2a35]">
-              <h3 className="text-base font-bold text-white">Onboard New Intern</h3>
-              <button onClick={() => setIsInternModalOpen(false)} className="text-[#a0a0b0] hover:text-white">
-                <X size={18} />
-              </button>
-            </div>
+      {/* MODAL 3: DIRECT HIRE & CREDENTIALS */}
+      {canManageBatches && (
+        <DirectHireInternModal
+          isOpen={isInternModalOpen}
+          onClose={() => setIsInternModalOpen(false)}
+          programs={programs}
+          batches={batches}
+          teams={teams}
+          onSuccess={(result, internName) => {
+            setCredsModal({ applicantName: internName, credentials: result })
+            loadData()
+          }}
+        />
+      )}
 
-            <form onSubmit={handleCreateIntern} className="mt-5 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={internForm.fullName}
-                  onChange={(e) => setInternForm({ ...internForm, fullName: e.target.value })}
-                  placeholder="e.g. Priyanshu Mehta"
-                  className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-[#7727ff] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">Phone Number</label>
-                <input
-                  type="tel"
-                  value={internForm.phone}
-                  onChange={(e) => setInternForm({ ...internForm, phone: e.target.value })}
-                  placeholder="+91 98765 43210"
-                  className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-[#7727ff] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">Assign to Batch</label>
-                <select
-                  value={internForm.batchId}
-                  onChange={(e) => setInternForm({ ...internForm, batchId: e.target.value, teamId: '' })}
-                  className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-[#7727ff] focus:outline-none"
-                >
-                  <option value="">-- Select Batch (Optional) --</option>
-                  {batches.map((batch) => (
-                    <option key={batch.id} value={batch.id}>
-                      {batch.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#a0a0b0] mb-1">Assign to Squad / Team</label>
-                <select
-                  value={internForm.teamId}
-                  onChange={(e) => setInternForm({ ...internForm, teamId: e.target.value })}
-                  className="w-full rounded-xl border border-[#2a2a35] bg-[#1a1a24] px-3.5 py-2.5 text-xs text-white focus:border-[#7727ff] focus:outline-none"
-                >
-                  <option value="">-- Select Team (Optional) --</option>
-                  {teams
-                    .filter((t) => !internForm.batchId || t.batch_id === internForm.batchId)
-                    .map((team) => (
-                      <option key={team.id} value={team.id}>
-                        {team.name}
-                      </option>
-                    ))}
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setIsInternModalOpen(false)}
-                  className="rounded-xl border border-[#2a2a35] px-4 py-2 text-xs font-semibold text-[#a0a0b0] hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-xl bg-[#6417ed] px-5 py-2 text-xs font-bold text-white hover:bg-[#7727ff] disabled:opacity-50"
-                >
-                  {saving ? 'Saving...' : 'Onboard Intern'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {credsModal && (
+        <WhatsAppCredentialsModal
+          applicantName={credsModal.applicantName}
+          credentials={credsModal.credentials}
+          onClose={() => setCredsModal(null)}
+        />
       )}
 
       {/* MODAL 4: ASSIGN INTERN */}

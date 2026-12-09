@@ -90,7 +90,7 @@ export default function AdminProjectsPage() {
         </div>
       </div>
 
-      {/* Category Filter Pills */}
+      {/* Category Fxilter Pills */}
       <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-thin">
         <button
           onClick={() => setCategoryFilter('ALL')}

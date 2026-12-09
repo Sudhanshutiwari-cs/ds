@@ -209,6 +209,10 @@ export interface ApplicationPayment {
   applicant_phone?: string | null
   applicant_email: string | null
   program_title: string | null
+  base_amount?: number | null
+  discount_amount?: number | null
+  coupon_code?: string | null
+  coupon_id?: string | null
   amount_inr: number
   utr_number: string
   status: 'verifying' | 'success' | 'rejected'
@@ -233,6 +237,10 @@ export interface Application {
   cover_letter: string | null
   status: ApplicationStatus
   notes: string | null
+  base_amount?: number | null
+  discount_amount?: number | null
+  coupon_code?: string | null
+  coupon_id?: string | null
   payment_amount?: number
   payment_utr?: string | null
   payment_status?: PaymentStatus
@@ -376,6 +384,26 @@ export interface Payslip {
 /**
  * Submits an application and uploads the candidate resume to the 'resumes' storage bucket
  */
+export async function uploadCandidateResume(file?: File | null): Promise<string | null> {
+  if (!file) return null
+  const fileExt = file.name.split('.').pop() || 'pdf'
+  const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`
+  const filePath = `candidates/${fileName}`
+
+  const { error: uploadError } = await crmSupabase.storage
+    .from('resumes')
+    .upload(filePath, file, {
+      cacheControl: '3600',
+      upsert: false,
+    })
+
+  if (uploadError) {
+    console.warn('Storage upload notice:', uploadError.message)
+    return null
+  }
+  return filePath
+}
+
 export async function submitApplication(data: {
   programId: string
   programTitle?: string
@@ -399,26 +427,7 @@ export async function submitApplication(data: {
     throw new Error('Please enter a valid Transaction / UTR Number (minimum 6 characters).')
   }
 
-  let resumePath: string | null = null
-
-  if (data.resumeFile) {
-    const fileExt = data.resumeFile.name.split('.').pop()
-    const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`
-    const filePath = `candidates/${fileName}`
-
-    const { error: uploadError } = await crmSupabase.storage
-      .from('resumes')
-      .upload(filePath, data.resumeFile, {
-        cacheControl: '3600',
-        upsert: false,
-      })
-
-    if (uploadError) {
-      console.warn('Storage upload notice:', uploadError.message)
-    } else {
-      resumePath = filePath
-    }
-  }
+  const resumePath = await uploadCandidateResume(data.resumeFile)
 
   const feeAmount = data.paymentAmount ?? INTERNSHIP_FEE_INR
   const optionalEmail = data.email?.trim() || null
@@ -2950,7 +2959,7 @@ export async function verifyApplicationPayment(
       let applicantName = (updatedPayment as any)?.applicant_name as string | undefined
       let programTitle = (updatedPayment as any)?.program_title as string | undefined | null
       let utrNumber = (updatedPayment as any)?.utr_number as string | undefined
-      let amountInr = Number((updatedPayment as any)?.amount_inr || INTERNSHIP_FEE_INR)
+      let amountInr = Number((updatedPayment as any)?.amount_inr ?? INTERNSHIP_FEE_INR)
 
       if (!phone || !applicantName || !utrNumber) {
         const { data: appRow } = await crmSupabase
@@ -2962,7 +2971,7 @@ export async function verifyApplicationPayment(
           phone = phone || appRow.phone
           applicantName = applicantName || appRow.applicant_name
           utrNumber = utrNumber || appRow.payment_utr || 'N/A'
-          amountInr = Number(appRow.payment_amount || INTERNSHIP_FEE_INR)
+          amountInr = Number(appRow.payment_amount ?? INTERNSHIP_FEE_INR)
           programTitle = programTitle || (appRow as any).programs?.title || null
         }
       }
@@ -3015,7 +3024,7 @@ export interface ProvisionedInternCredentials {
 
 async function callAuthenticatedInternApi<T>(
   path: string,
-  options: { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown; role?: string } = {}
+  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; role?: string } = {}
 ): Promise<T> {
   await ensureCrmLeadershipAuth(options.role)
   const { data: sessionData } = await crmSupabase.auth.getSession()
@@ -3264,9 +3273,12 @@ export function buildPaymentStatusWhatsAppMessage(params: {
   programTitle?: string | null
   status: 'verifying' | 'success' | 'rejected'
 }): string {
-  const amount = Number(params.amountInr || INTERNSHIP_FEE_INR)
+  const amount = Number(params.amountInr ?? INTERNSHIP_FEE_INR)
   const track = params.programTitle || 'DS Softwares Internship'
   if (params.status === 'success') {
+    if (amount === 0) {
+      return `Hi ${params.applicantName}, your 100% fee waiver registration (Ref: ${params.utrNumber}) for ${track} is VERIFIED (Success). All internship updates, offer letter, and LOR/LOC certificate details will be sent to this registered WhatsApp number only.`
+    }
     return `Hi ${params.applicantName}, your ₹${amount} internship registration payment (UTR: ${params.utrNumber}) for ${track} is VERIFIED (Success). All internship updates, offer letter, and LOR/LOC certificate details will be sent to this registered WhatsApp number only.`
   }
   if (params.status === 'rejected') {
@@ -3388,5 +3400,167 @@ export async function markWhatsAppOutboxStatus(
 
   if (error) throw error
   return data as WhatsAppOutboxItem
+}
+
+/* ==========================================================================
+   FEATURE 15: COUPON CODES & 2-STEP APPLICATION CHECKOUT
+   ========================================================================== */
+
+export interface CouponCode {
+  id: string
+  code: string
+  description: string | null
+  discount_type: 'flat' | 'percent'
+  discount_value: number
+  max_uses: number | null
+  used_count: number
+  is_active: boolean
+  expires_at: string | null
+  created_at: string
+  updated_at: string
+  recorded_uses: number
+  total_discount_given: number
+  verified_uses: number
+}
+
+export interface CouponValidationResult {
+  couponId: string
+  code: string
+  description: string | null
+  discountType: 'flat' | 'percent'
+  discountValue: number
+  baseAmount: number
+  discountAmount: number
+  finalAmount: number
+}
+
+export interface ApplicationCheckoutResult {
+  application: {
+    id: string
+    programTitle: string
+    baseAmount: number
+    discountAmount: number
+    payableAmount: number
+    couponCode: string | null
+    paymentStatus: string
+    utrNumber: string
+  }
+  credentials: ProvisionedInternCredentials | null
+  credentialWarning?: string | null
+}
+
+export async function validateCouponCode(code: string): Promise<CouponValidationResult> {
+  const cleaned = (code || '').trim()
+  if (!cleaned) {
+    throw new Error('Please enter a coupon code.')
+  }
+
+  const resp = await fetch('/api/coupons/validate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: cleaned }),
+  })
+  const payload = await resp.json().catch(() => ({}))
+  if (!resp.ok || !payload?.success || !payload?.coupon) {
+    throw new Error(payload?.error || 'Invalid coupon code.')
+  }
+  return payload.coupon as CouponValidationResult
+}
+
+export async function submitApplicationCheckout(input: {
+  programId: string
+  programTitle?: string | null
+  applicantName: string
+  phone: string
+  email?: string | null
+  coverLetter?: string | null
+  resumeFile?: File | null
+  utrNumber?: string
+  qrCodeId?: string | null
+  couponCode?: string | null
+}): Promise<ApplicationCheckoutResult> {
+  const cleanedPhone = input.phone.trim()
+  const phoneDigits = cleanedPhone.replace(/\D/g, '')
+  if (!phoneDigits || phoneDigits.length < 10) {
+    throw new Error('Please enter a valid 10-digit registered WhatsApp / mobile number.')
+  }
+
+  const resumePath = await uploadCandidateResume(input.resumeFile)
+
+  const resp = await fetch('/api/applications/apply', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      programId: input.programId,
+      programTitle: input.programTitle || null,
+      applicantName: input.applicantName.trim(),
+      phone: cleanedPhone,
+      email: input.email?.trim() || null,
+      coverLetter: input.coverLetter?.trim() || null,
+      resumePath,
+      utrNumber: input.utrNumber?.trim().toUpperCase() || '',
+      qrCodeId: input.qrCodeId || null,
+      couponCode: input.couponCode?.trim().toUpperCase() || null,
+    }),
+  })
+
+  const payload = await resp.json().catch(() => ({}))
+  if (!resp.ok || !payload?.success) {
+    throw new Error(payload?.error || 'Failed to submit application.')
+  }
+  return payload as ApplicationCheckoutResult
+}
+
+export async function fetchCouponsAdmin(role?: string): Promise<CouponCode[]> {
+  const res = await callAuthenticatedInternApi<{ coupons: CouponCode[] }>('/api/coupons', {
+    method: 'GET',
+    role,
+  })
+  return res.coupons || []
+}
+
+export async function createCouponAdmin(
+  input: {
+    code: string
+    description?: string
+    discountType: 'flat' | 'percent'
+    discountValue: number
+    maxUses?: number | null
+    expiresAt?: string | null
+    isActive?: boolean
+  },
+  role?: string
+): Promise<{ id: string; code: string }> {
+  const res = await callAuthenticatedInternApi<{ coupon: { id: string; code: string } }>(
+    '/api/coupons',
+    {
+      method: 'POST',
+      body: input,
+      role,
+    }
+  )
+  return res.coupon
+}
+
+export async function toggleCouponActiveAdmin(
+  couponId: string,
+  isActive: boolean,
+  role?: string
+): Promise<{ id: string; code: string; is_active: boolean }> {
+  const res = await callAuthenticatedInternApi<{
+    coupon: { id: string; code: string; is_active: boolean }
+  }>(`/api/coupons/${couponId}`, {
+    method: 'PATCH',
+    body: { isActive },
+    role,
+  })
+  return res.coupon
+}
+
+export async function deleteCouponAdmin(couponId: string, role?: string): Promise<void> {
+  await callAuthenticatedInternApi(`/api/coupons/${couponId}`, {
+    method: 'DELETE',
+    role,
+  })
 }
 

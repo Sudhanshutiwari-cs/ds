@@ -140,7 +140,7 @@ export const navigationSections: NavigationSection[] = [
     items: [
       { id: 'crm-applications', label: 'Applications', href: '/admin/crm/applications', icon: GraduationCap },
       { id: 'crm-interns', label: 'Interns & Direct Hire', href: '/admin/crm/interns', icon: UserPlus },
-      { id: 'crm-payments', label: 'QR Codes & Payments', href: '/admin/crm/payments', icon: QrCode },
+      { id: 'crm-payments', label: 'Payments, QR & Coupons', href: '/admin/crm/payments', icon: QrCode },
       { id: 'crm-whatsapp-outbox', label: 'WhatsApp Outbox', href: '/admin/crm/whatsapp-outbox', icon: MessageCircle },
       { id: 'crm-batches', label: 'Batches & Squads', href: '/admin/crm/batches', icon: Layers },
       { id: 'crm-tasks', label: 'Tasks Kanban', href: '/admin/crm/tasks', icon: CheckSquare },

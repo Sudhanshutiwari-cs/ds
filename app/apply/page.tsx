@@ -1,9 +1,10 @@
 'use client'
 
-import React, { useEffect, useId, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { BrandLogo } from '@/components/BrandLogo'
 import {
   ArrowLeft,
+  ArrowRight,
   Award,
   Check,
   CheckCircle2,
@@ -23,10 +24,12 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Tag,
   UploadCloud,
   X,
 } from 'lucide-react'
 import {
+  CouponValidationResult,
   INTERNSHIP_FEE_INR,
   PaymentQrCode,
   Program,
@@ -35,8 +38,8 @@ import {
   fetchActivePaymentQrCode,
   fetchPrograms,
   parseProgramDetails,
-  provisionInternCredentialsForApplication,
-  submitApplication,
+  submitApplicationCheckout,
+  validateCouponCode,
 } from '@/lib/crm-supabase'
 
 const INTERNSHIP_BENEFITS = [
@@ -85,9 +88,19 @@ export default function ApplyPage() {
   const resumeId = useId()
   const resumeHelpId = useId()
   const coverLetterId = useId()
+  const couponInputId = useId()
+  const couponHelpId = useId()
   const utrId = useId()
   const utrHelpId = useId()
   const searchId = useId()
+  const stepHeadingRef = useRef<HTMLDivElement | null>(null)
+
+  // 2-step checkout + coupon state
+  const [step, setStep] = useState<'details' | 'checkout'>('details')
+  const [couponInput, setCouponInput] = useState('')
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponValidationResult | null>(null)
+  const [applyingCoupon, setApplyingCoupon] = useState(false)
+  const [couponError, setCouponError] = useState<string | null>(null)
 
   // Form State
   const [formData, setFormData] = useState({
@@ -102,6 +115,15 @@ export default function ApplyPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitSuccess, setSubmitSuccess] = useState(false)
   const [submittedUtr, setSubmittedUtr] = useState('')
+  const [submittedSummary, setSubmittedSummary] = useState<{
+    payableAmount: number
+    baseAmount: number
+    discountAmount: number
+    couponCode: string | null
+    paymentStatus: string
+    utrNumber: string
+    programTitle: string
+  } | null>(null)
   const [provisionedCreds, setProvisionedCreds] = useState<ProvisionedInternCredentials | null>(null)
   const [copiedCredField, setCopiedCredField] = useState<'id' | 'password' | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -157,6 +179,10 @@ export default function ApplyPage() {
   })
 
   const selectedProgram = programs.find((p) => p.id === formData.programId)
+  const baseFee = INTERNSHIP_FEE_INR
+  const discountAmount = appliedCoupon?.discountAmount ?? 0
+  const finalPayable = appliedCoupon ? appliedCoupon.finalAmount : baseFee
+  const isFreeViaCoupon = finalPayable === 0
 
   const handleCopyUpi = () => {
     if (!activeQr?.upi_id) return
@@ -177,7 +203,82 @@ export default function ApplyPage() {
     }
   }
 
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase()
+    if (!code) {
+      setCouponError('Enter a coupon code first.')
+      return
+    }
+
+    setApplyingCoupon(true)
+    setCouponError(null)
+    setErrorMessage(null)
+    try {
+      const validated = await validateCouponCode(code)
+      setAppliedCoupon(validated)
+      setCouponInput(validated.code)
+    } catch (err: any) {
+      setAppliedCoupon(null)
+      setCouponError(err?.message || 'Coupon code is invalid or inactive.')
+    } finally {
+      setApplyingCoupon(false)
+    }
+  }
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null)
+    setCouponInput('')
+    setCouponError(null)
+  }
+
+  const resolveEffectiveProgramId = async () => {
+    let effectiveProgramId = formData.programId
+    if (!effectiveProgramId) {
+      const { data: existing } = await crmSupabase.from('programs').select('id').limit(1).maybeSingle()
+      if (existing?.id) {
+        effectiveProgramId = existing.id
+      } else if (programs[0]?.id) {
+        effectiveProgramId = programs[0].id
+      } else {
+        throw new Error('Please select an internship program to apply for.')
+      }
+    }
+    return effectiveProgramId
+  }
+
+  const handleContinueToCheckout = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setErrorMessage(null)
+
+    try {
+      if (!formData.applicantName.trim()) {
+        throw new Error('Please fill in your full name.')
+      }
+
+      const phoneDigits = formData.phone.replace(/\D/g, '')
+      if (!phoneDigits || phoneDigits.length < 10) {
+        throw new Error('Please enter a valid 10-digit registered WhatsApp / Mobile number (primary contact for all updates).')
+      }
+
+      await resolveEffectiveProgramId()
+      setStep('checkout')
+      if (typeof window !== 'undefined') {
+        requestAnimationFrame(() => {
+          stepHeadingRef.current?.focus()
+          stepHeadingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        })
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Please complete your track selection and contact details first.')
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
+    if (step === 'details') {
+      await handleContinueToCheckout(e)
+      return
+    }
+
     e.preventDefault()
     setIsSubmitting(true)
     setErrorMessage(null)
@@ -193,59 +294,43 @@ export default function ApplyPage() {
       }
 
       const cleanedUtr = formData.utrNumber.trim().toUpperCase()
-      if (!cleanedUtr || cleanedUtr.length < 6) {
-        throw new Error('Please complete the ₹100 INR QR payment and enter your valid Transaction / UTR Number (minimum 6 characters).')
+      if (!isFreeViaCoupon && (!cleanedUtr || cleanedUtr.length < 6)) {
+        throw new Error(
+          `Please complete the ₹${finalPayable} INR QR payment and enter your valid Transaction / UTR Number (minimum 6 characters).`
+        )
       }
 
-      let effectiveProgramId = formData.programId
-      if (!effectiveProgramId) {
-        const { data: existing } = await crmSupabase.from('programs').select('id').limit(1).maybeSingle()
-        if (existing?.id) {
-          effectiveProgramId = existing.id
-        } else if (programs[0]?.id) {
-          effectiveProgramId = programs[0].id
-        } else {
-          throw new Error('Please select an internship program to apply for.')
-        }
-      }
+      const effectiveProgramId = await resolveEffectiveProgramId()
 
-      const createdApplication = await submitApplication({
+      const result = await submitApplicationCheckout({
         programId: effectiveProgramId,
-        programTitle: selectedProgram?.title,
+        programTitle: selectedProgram?.title || null,
         applicantName: formData.applicantName.trim(),
         phone: formData.phone.trim(),
-        email: formData.email.trim() || undefined,
-        coverLetter: formData.coverLetter.trim(),
-        resumeFile: resumeFile || undefined,
-        utrNumber: cleanedUtr,
-        qrCodeId: activeQr?.id || null,
-        paymentAmount: INTERNSHIP_FEE_INR,
+        email: formData.email.trim() || null,
+        coverLetter: formData.coverLetter.trim() || null,
+        resumeFile,
+        utrNumber: isFreeViaCoupon ? '' : cleanedUtr,
+        qrCodeId: isFreeViaCoupon ? null : activeQr?.id || null,
+        couponCode: appliedCoupon?.code || null,
       })
 
-      try {
-        const creds = await provisionInternCredentialsForApplication({
-          applicationId: createdApplication.id,
-          fullName: formData.applicantName.trim(),
-          phone: formData.phone.trim(),
-          email: formData.email.trim() || null,
-          programId: effectiveProgramId,
-          programTitle: selectedProgram?.title || createdApplication.programs?.title || null,
-          utrNumber: cleanedUtr,
-        })
-        setProvisionedCreds(creds)
-        if (creds.deliveryMode === 'wa_link' && creds.whatsappUrl && typeof window !== 'undefined') {
-          try {
-            window.open(creds.whatsappUrl, '_blank', 'noopener,noreferrer')
-          } catch {
-            // Popup blockers fall back gracefully to the prominent WhatsApp CTA button on screen
-          }
+      setSubmittedSummary(result.application)
+      setSubmittedUtr(result.application.utrNumber)
+      setProvisionedCreds(result.credentials || null)
+
+      if (
+        result.credentials?.deliveryMode === 'wa_link' &&
+        result.credentials.whatsappUrl &&
+        typeof window !== 'undefined'
+      ) {
+        try {
+          window.open(result.credentials.whatsappUrl, '_blank', 'noopener,noreferrer')
+        } catch {
+          // Popup blockers fall back gracefully to the prominent WhatsApp CTA button on screen
         }
-      } catch (credErr) {
-        console.warn('Credential provisioning notice:', credErr)
-        setProvisionedCreds(null)
       }
 
-      setSubmittedUtr(cleanedUtr)
       setSubmitSuccess(true)
     } catch (err: any) {
       console.error('Submission failed:', err)
@@ -297,8 +382,9 @@ export default function ApplyPage() {
           </h1>
 
           <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-[#c2becb] sm:text-base">
-            Every internship track costs a flat <strong className="text-emerald-300">₹{INTERNSHIP_FEE_INR} INR</strong> and
-            includes end-to-end practical skill training, official documentation, verifiable QR credentials, and performance incentives.
+            Every internship track costs a flat <strong className="text-emerald-300">₹{INTERNSHIP_FEE_INR} INR</strong>{' '}
+            (or less with a valid coupon code at checkout) and includes end-to-end practical skill training, official
+            documentation, verifiable QR credentials, and performance incentives.
           </p>
 
           {/* Header Benefits & Pricing Strip */}
@@ -309,7 +395,7 @@ export default function ApplyPage() {
                   What You Get in Every Internship Track
                 </p>
                 <p className="mt-0.5 text-xs text-[#aaa6b5]">
-                  Open to students from all academic backgrounds — choose your domain below after reviewing benefits.
+                  Fill your track &amp; details first — apply any coupon code at checkout before making payment.
                 </p>
               </div>
               <div className="shrink-0 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2 text-center sm:text-right">
@@ -351,13 +437,30 @@ export default function ApplyPage() {
               </div>
 
               <h2 className="mt-6 text-2xl font-black text-white sm:text-3xl">
-                Application &amp; Payment Recorded!
+                {submittedSummary?.payableAmount === 0
+                  ? 'Free Registration Confirmed!'
+                  : 'Application & Payment Recorded!'}
               </h2>
               <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-[#aaa6b5]">
                 Thank you for applying for{' '}
-                <strong className="text-white">{selectedProgram?.title || 'our internship program'}</strong>,{' '}
-                <strong className="text-white">{formData.applicantName}</strong>. Your ₹{INTERNSHIP_FEE_INR} INR payment
-                reference has been submitted to our admin team.
+                <strong className="text-white">
+                  {submittedSummary?.programTitle || selectedProgram?.title || 'our internship program'}
+                </strong>
+                , <strong className="text-white">{formData.applicantName}</strong>.{' '}
+                {submittedSummary?.payableAmount === 0 ? (
+                  <>
+                    Your <strong className="text-emerald-300">100% coupon waiver</strong> has verified your
+                    registration automatically.
+                  </>
+                ) : (
+                  <>
+                    Your{' '}
+                    <strong className="text-white">
+                      ₹{submittedSummary?.payableAmount ?? finalPayable} INR
+                    </strong>{' '}
+                    payment reference has been submitted to our admin team.
+                  </>
+                )}
               </p>
 
               <div className="mx-auto mt-6 max-w-md rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-left text-xs space-y-2">
@@ -365,23 +468,42 @@ export default function ApplyPage() {
                   <span className="text-[#c2becb]">Registered WhatsApp / Mobile:</span>
                   <strong className="text-emerald-300 font-bold">{formData.phone}</strong>
                 </div>
+                {submittedSummary?.couponCode && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#c2becb]">Coupon Applied:</span>
+                    <span className="inline-flex items-center gap-1 rounded-md border border-[#7727ff]/40 bg-[#7727ff]/20 px-2 py-0.5 font-mono text-[11px] font-bold text-[#d0b8ff]">
+                      <Tag size={11} /> {submittedSummary.couponCode} (-₹{submittedSummary.discountAmount})
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <span className="text-[#c2becb]">Amount Paid:</span>
-                  <strong className="text-white font-bold">₹{INTERNSHIP_FEE_INR} INR</strong>
+                  <strong className="text-white font-bold">
+                    ₹{submittedSummary?.payableAmount ?? finalPayable} INR
+                  </strong>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#c2becb]">Transaction / UTR:</span>
+                  <span className="text-[#c2becb]">Transaction / Reference:</span>
                   <code className="font-mono font-bold text-[#c8b4ff]">{submittedUtr}</code>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-[#c2becb]">Payment Status:</span>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold uppercase text-amber-300">
-                    <Clock size={11} className="animate-pulse" /> Verifying
-                  </span>
+                  {submittedSummary?.paymentStatus === 'success' ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold uppercase text-emerald-300">
+                      <CheckCircle2 size={11} /> Success (Verified)
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold uppercase text-amber-300">
+                      <Clock size={11} className="animate-pulse" /> Verifying
+                    </span>
+                  )}
                 </div>
                 <p className="pt-1.5 text-[11px] text-amber-200/90 border-t border-amber-500/20 leading-relaxed">
-                  Admin will verify your UTR shortly and mark the payment status as <strong>Success</strong>. All payment, offer, LOR/LOC, and internship updates will be sent exclusively to your registered WhatsApp / mobile number{' '}
-                  <strong className="text-white">{formData.phone}</strong> only.
+                  {submittedSummary?.paymentStatus === 'success'
+                    ? 'Your spot is confirmed! '
+                    : 'Admin will verify your UTR shortly and mark the payment status as Success. '}
+                  All payment, offer, LOR/LOC, and internship updates will be sent exclusively to your registered
+                  WhatsApp / mobile number <strong className="text-white">{formData.phone}</strong> only.
                 </p>
               </div>
 
@@ -475,7 +597,12 @@ export default function ApplyPage() {
                   onClick={() => {
                     setSubmitSuccess(false)
                     setSubmittedUtr('')
+                    setSubmittedSummary(null)
                     setProvisionedCreds(null)
+                    setStep('details')
+                    setAppliedCoupon(null)
+                    setCouponInput('')
+                    setCouponError(null)
                     setFormData({
                       applicantName: '',
                       email: '',
@@ -500,6 +627,47 @@ export default function ApplyPage() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} method="POST" aria-labelledby={formHeadingId} className="space-y-8">
+              {/* 2-Step Application Progress Indicator */}
+              <nav aria-label="Application Steps">
+                <ol className="grid grid-cols-2 gap-3 rounded-2xl border border-[#2a2536] bg-[#16141d] p-2">
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMessage(null)
+                        setStep('details')
+                      }}
+                      aria-current={step === 'details' ? 'step' : undefined}
+                      className={`flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold transition-colors ${
+                        step === 'details'
+                          ? 'bg-[#6417ed] text-white shadow-md shadow-[#6417ed]/30'
+                          : 'bg-[#1f1b2b] text-emerald-300 hover:bg-[#262135]'
+                      }`}
+                    >
+                      <span className="flex size-5 items-center justify-center rounded-full bg-black/25 text-[11px]">
+                        {step === 'checkout' ? <Check size={12} /> : '1'}
+                      </span>
+                      <span>Track &amp; Details</span>
+                    </button>
+                  </li>
+                  <li>
+                    <div
+                      aria-current={step === 'checkout' ? 'step' : undefined}
+                      className={`flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold transition-colors ${
+                        step === 'checkout'
+                          ? 'bg-[#6417ed] text-white shadow-md shadow-[#6417ed]/30'
+                          : 'text-[#8e8a99]'
+                      }`}
+                    >
+                      <span className="flex size-5 items-center justify-center rounded-full bg-black/25 text-[11px]">
+                        2
+                      </span>
+                      <span>Coupon &amp; Payment</span>
+                    </div>
+                  </li>
+                </ol>
+              </nav>
+
               {errorMessage && (
                 <div
                   role="alert"
@@ -509,6 +677,9 @@ export default function ApplyPage() {
                   {errorMessage}
                 </div>
               )}
+
+              {step === 'details' ? (
+                <>
 
               {/* STEP 1: INTERNSHIP TRACKS */}
               <fieldset className="space-y-4">
@@ -800,126 +971,361 @@ export default function ApplyPage() {
                 </div>
               </div>
 
-              {/* STEP 3: ACTIVE QR PAYMENT & UTR BOX */}
+              {/* Step 1 Action: Proceed to Checkout (Payment stays hidden until Step 2) */}
               <div className="border-t border-[#272332] pt-6">
-                <div className="rounded-2xl border border-[#7727ff]/40 bg-gradient-to-br from-[#171324] via-[#13121a] to-[#111015] p-5 sm:p-6 space-y-5">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-4 rounded-2xl border border-[#7727ff]/30 bg-[#171324]/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="text-xs text-[#c2becb]">
+                    <p className="font-bold text-white flex items-center gap-1.5">
+                      <Tag size={14} className="text-[#b58cff]" /> Next: Apply Coupon Code &amp; Complete Payment
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#9e9aae]">
+                      Standard fee is ₹{INTERNSHIP_FEE_INR} INR. Have a discount coupon? Enter it on the next step before paying.
+                    </p>
+                  </div>
+                  <button
+                    type="submit"
+                    className="group inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#6417ed] px-6 py-3 text-sm font-bold text-white shadow-[0_0_25px_#7727ff55] transition-all hover:bg-[#7727ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9a5cff]"
+                  >
+                    Continue to Coupon &amp; Payment
+                    <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
+                  </button>
+                </div>
+              </div>
+                </>
+              ) : (
+                <div className="space-y-6">
+                  {/* Step 2 Heading + Edit Details */}
+                  <div
+                    ref={stepHeadingRef}
+                    tabIndex={-1}
+                    className="flex flex-col gap-3 border-b border-[#272332] pb-5 focus:outline-none sm:flex-row sm:items-center sm:justify-between"
+                  >
                     <div>
-                      <span className="text-xs font-bold uppercase tracking-wider text-[#b58cff] flex items-center gap-1.5">
-                        <QrCode size={15} /> 3. Pay ₹{INTERNSHIP_FEE_INR} INR &amp; Enter Transaction / UTR Number
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#b58cff]">
+                        Step 2 of 2 • Checkout Summary
                       </span>
-                      <p className="mt-1 text-xs text-[#aaa6b5]">
-                        Scan the active agency QR code using Google Pay, PhonePe, Paytm, or any UPI app and enter your UTR below.
-                      </p>
+                      <h2 className="mt-1 text-lg font-black text-white sm:text-xl">
+                        Apply Coupon &amp; Complete Registration Fee
+                      </h2>
                     </div>
-                    <span className="self-start shrink-0 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-sm font-black text-emerald-300">
-                      Payable: ₹{INTERNSHIP_FEE_INR} INR
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMessage(null)
+                        setStep('details')
+                      }}
+                      className="inline-flex min-h-10 items-center gap-1.5 self-start rounded-xl border border-[#3f3b49] bg-[#1a1722] px-4 py-2 text-xs font-bold text-[#f7f5ff] transition-colors hover:bg-[#252230]"
+                    >
+                      <ArrowLeft size={14} /> Edit Track &amp; Details
+                    </button>
                   </div>
 
-                  <div className="grid gap-6 md:grid-cols-12 items-center">
-                    {/* Active QR Code Box */}
-                    <div className="md:col-span-5 flex flex-col items-center rounded-2xl border border-[#2e293d] bg-[#0d0c12] p-4 text-center">
-                      {loadingQr ? (
-                        <div className="flex h-48 w-48 items-center justify-center text-xs text-[#8e8a99]">
-                          <Loader2 size={22} className="animate-spin text-[#7727ff]" />
-                        </div>
-                      ) : activeQr?.image_url ? (
-                        <>
-                          <div className="rounded-xl bg-white p-2.5 shadow-xl">
-                            <img
-                              src={activeQr.image_url}
-                              alt={activeQr.label}
-                              className="size-44 object-contain"
-                            />
-                          </div>
-                          <p className="mt-3 text-xs font-bold text-white">{activeQr.label}</p>
-                          {activeQr.upi_id && (
-                            <div className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-[#2b2735] bg-[#16141c] px-2.5 py-1">
-                              <code className="text-[11px] font-mono text-[#c8b4ff]">{activeQr.upi_id}</code>
-                              <button
-                                type="button"
-                                onClick={handleCopyUpi}
-                                aria-label="Copy UPI ID"
-                                className="text-[#aaa6b5] hover:text-white"
-                              >
-                                {copiedUpi ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                              </button>
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <div className="py-10 text-xs text-amber-300">
-                          No active payment QR code configured yet. Please contact the admin or check back shortly.
-                        </div>
-                      )}
+                  {/* Compact Application Review Card */}
+                  <div className="grid gap-3 rounded-2xl border border-[#2b2735] bg-[#15131c] p-4 text-xs sm:grid-cols-3">
+                    <div>
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#8e8a99]">
+                        Selected Track
+                      </span>
+                      <p className="mt-0.5 font-bold text-[#b58cff]">
+                        {selectedProgram?.title || 'Internship Track'}
+                      </p>
                     </div>
+                    <div>
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#8e8a99]">
+                        Candidate Name
+                      </span>
+                      <p className="mt-0.5 font-semibold text-white">{formData.applicantName}</p>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#8e8a99]">
+                        WhatsApp / Mobile
+                      </span>
+                      <p className="mt-0.5 font-mono font-bold text-emerald-300">{formData.phone}</p>
+                    </div>
+                  </div>
 
-                    {/* UTR Input + Instructions */}
-                    <div className="md:col-span-7 space-y-4">
-                      <div className="rounded-xl border border-[#272332] bg-[#14121c] p-3.5 text-xs text-[#c2becb] space-y-1.5">
-                        <p className="font-bold text-white">Selected Track Summary:</p>
-                        <p>
-                          Track:{' '}
-                          <strong className="text-[#b58cff]">
-                            {selectedProgram?.title || 'Please select an internship above'}
-                          </strong>
-                        </p>
-                        <p>
-                          Includes:{' '}
-                          <span className="text-[#aaa6b5]">
-                            LOR Certificate, LOC Certificate, Skill Training, Verifiable Certificates &amp; Incentives
+                  {/* Coupon Code Section & Live Fee Breakdown */}
+                  <div className="grid gap-5 lg:grid-cols-12">
+                    <div className="lg:col-span-7 rounded-2xl border border-[#322d40] bg-[#16141e] p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor={couponInputId}
+                          className="text-xs font-bold uppercase tracking-wider text-[#f7f5ff] flex items-center gap-1.5"
+                        >
+                          <Tag size={14} className="text-[#a77aff]" /> Coupon / Discount Code (Optional)
+                        </label>
+                        {appliedCoupon && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                            <Check size={11} /> {appliedCoupon.code} Applied
                           </span>
-                        </p>
+                        )}
                       </div>
 
-                      <div>
-                        <label htmlFor={utrId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#f7f5ff]">
-                          Transaction / UTR Number <span aria-hidden="true">*</span>
-                        </label>
+                      <div className="flex flex-col gap-2 sm:flex-row">
                         <input
-                          id={utrId}
-                          name="utrNumber"
+                          id={couponInputId}
+                          name="couponCode"
                           type="text"
-                          required
-                          minLength={6}
+                          value={couponInput}
+                          disabled={Boolean(appliedCoupon) || applyingCoupon}
+                          onChange={(e) => {
+                            setCouponInput(e.target.value.toUpperCase())
+                            if (couponError) setCouponError(null)
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.nativeEvent.isComposing && !appliedCoupon) {
+                              e.preventDefault()
+                              handleApplyCoupon()
+                            }
+                          }}
                           autoCorrect="off"
                           autoCapitalize="characters"
                           spellCheck={false}
-                          enterKeyHint="done"
-                          aria-describedby={utrHelpId}
-                          value={formData.utrNumber}
-                          onChange={(e) => setFormData({ ...formData, utrNumber: e.target.value.toUpperCase() })}
-                          placeholder="e.g. 433918274651"
-                          className="w-full rounded-xl border border-[#3a3545] bg-[#18161f] px-4 py-3 font-mono text-base sm:text-sm font-bold tracking-wider text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
+                          aria-invalid={Boolean(couponError)}
+                          aria-describedby={couponHelpId}
+                          placeholder="e.g. SAVE50 or CAMPUS100"
+                          className="flex-1 rounded-xl border border-[#3a3545] bg-[#100f15] px-4 py-3 font-mono text-base sm:text-sm font-bold uppercase tracking-wider text-white placeholder-[#605d6a] focus:border-[#7727ff] focus:outline-none disabled:opacity-65"
                         />
-                        <p id={utrHelpId} className="mt-1.5 text-[11px] text-[#9e9aae]">
-                          Enter the 12-digit UPI Ref / UTR / Transaction ID shown in your payment receipt. Status will
-                          start as <strong className="text-amber-300">Verifying</strong> until confirmed by admin.
+
+                        {appliedCoupon ? (
+                          <button
+                            type="button"
+                            onClick={handleRemoveCoupon}
+                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-5 py-2.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+                          >
+                            <X size={14} /> Remove
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={applyingCoupon || !couponInput.trim()}
+                            onClick={handleApplyCoupon}
+                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#7727ff]/50 bg-[#7727ff]/25 px-5 py-2.5 text-xs font-bold text-white hover:bg-[#7727ff]/40 disabled:opacity-50"
+                          >
+                            {applyingCoupon ? (
+                              <>
+                                <Loader2 size={14} className="animate-spin" /> Checking...
+                              </>
+                            ) : (
+                              'Apply Coupon'
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      {couponError ? (
+                        <p role="alert" className="text-xs font-medium text-rose-300">
+                          {couponError}
                         </p>
+                      ) : appliedCoupon ? (
+                        <p role="status" className="text-xs font-medium text-emerald-300">
+                          Discount applied!{' '}
+                          {appliedCoupon.discountType === 'percent'
+                            ? `${appliedCoupon.discountValue}% off`
+                            : `Flat ₹${appliedCoupon.discountValue} off`}
+                          {appliedCoupon.description ? ` — ${appliedCoupon.description}` : ''}
+                        </p>
+                      ) : (
+                        <p id={couponHelpId} className="text-[11px] text-[#8e8a99]">
+                          Enter an active coupon code from DS Softwares Agency to reduce your ₹{INTERNSHIP_FEE_INR} registration fee.
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Fee Summary Card */}
+                    <div className="lg:col-span-5 rounded-2xl border border-[#322d40] bg-[#16141e] p-5 space-y-2.5 text-xs">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#aaa6b5]">
+                        Fee Breakdown
+                      </p>
+                      <div className="flex items-center justify-between text-[#c2becb]">
+                        <span>Standard Internship Fee</span>
+                        <span className="font-semibold text-white">₹{baseFee} INR</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#c2becb]">
+                          Coupon Discount {appliedCoupon ? `(${appliedCoupon.code})` : ''}
+                        </span>
+                        <span className={discountAmount > 0 ? 'font-bold text-emerald-400' : 'text-[#6e6a7c]'}>
+                          {discountAmount > 0 ? `-₹${discountAmount} INR` : '₹0 INR'}
+                        </span>
+                      </div>
+                      <div className="border-t border-[#292536] pt-2.5 flex items-center justify-between">
+                        <span className="text-sm font-bold text-white">Final Payable Amount</span>
+                        <div className="text-right">
+                          {discountAmount > 0 && (
+                            <span className="mr-2 text-xs text-[#8e8a99] line-through">₹{baseFee}</span>
+                          )}
+                          <span className="text-xl font-black text-emerald-300">
+                            ₹{finalPayable} <span className="text-xs font-bold">INR</span>
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              </div>
 
-              {/* Submit CTA */}
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="group inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#6417ed] py-3.5 text-sm font-bold text-white shadow-[0_0_25px_#7727ff55] transition-all hover:bg-[#7727ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9a5cff] disabled:opacity-50"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 size={18} className="animate-spin" /> Recording Payment &amp; Application...
-                  </>
-                ) : (
-                  <>
-                    Submit Application &amp; Record ₹{INTERNSHIP_FEE_INR} Payment{' '}
-                    <Send size={16} className="transition-transform group-hover:translate-x-1" />
-                  </>
-                )}
-              </button>
+                  {/* CONDITIONAL PAYMENT SECTION: ONLY SHOWN IF FINAL PAYABLE > 0 */}
+                  {isFreeViaCoupon ? (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-5 sm:p-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
+                          <CheckCircle2 size={20} />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-black text-emerald-300">
+                            100% Fee Waived via Coupon {appliedCoupon?.code} — Payable ₹0 INR
+                          </h3>
+                          <p className="mt-1 text-xs text-emerald-100/80">
+                            No UPI QR scan or UTR transaction is required. Click below to complete your instant free
+                            registration and receive your portal login ID &amp; password on WhatsApp.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="self-start shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/20 px-3 py-1 text-xs font-black text-emerald-300">
+                        FREE WAIVER
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-[#7727ff]/40 bg-gradient-to-br from-[#171324] via-[#13121a] to-[#111015] p-5 sm:p-6 space-y-5">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <span className="text-xs font-bold uppercase tracking-wider text-[#b58cff] flex items-center gap-1.5">
+                            <QrCode size={15} /> Pay ₹{finalPayable} INR &amp; Enter Transaction / UTR Number
+                          </span>
+                          <p className="mt-1 text-xs text-[#aaa6b5]">
+                            Scan the active agency QR code using Google Pay, PhonePe, Paytm, or any UPI app and enter your UTR below.
+                          </p>
+                        </div>
+                        <span className="self-start shrink-0 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-sm font-black text-emerald-300">
+                          Payable: ₹{finalPayable} INR
+                        </span>
+                      </div>
+
+                      <div className="grid gap-6 md:grid-cols-12 items-center">
+                        {/* Active QR Code Box */}
+                        <div className="md:col-span-5 flex flex-col items-center rounded-2xl border border-[#2e293d] bg-[#0d0c12] p-4 text-center">
+                          {loadingQr ? (
+                            <div className="flex h-48 w-48 items-center justify-center text-xs text-[#8e8a99]">
+                              <Loader2 size={22} className="animate-spin text-[#7727ff]" />
+                            </div>
+                          ) : activeQr?.image_url ? (
+                            <>
+                              <div className="rounded-xl bg-white p-2.5 shadow-xl">
+                                <img
+                                  src={activeQr.image_url}
+                                  alt={activeQr.label}
+                                  className="size-44 object-contain"
+                                />
+                              </div>
+                              <p className="mt-3 text-xs font-bold text-white">{activeQr.label}</p>
+                              {activeQr.upi_id && (
+                                <div className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-[#2b2735] bg-[#16141c] px-2.5 py-1">
+                                  <code className="text-[11px] font-mono text-[#c8b4ff]">{activeQr.upi_id}</code>
+                                  <button
+                                    type="button"
+                                    onClick={handleCopyUpi}
+                                    aria-label="Copy UPI ID"
+                                    className="text-[#aaa6b5] hover:text-white"
+                                  >
+                                    {copiedUpi ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <div className="py-10 text-xs text-amber-300">
+                              No active payment QR code configured yet. Please contact the admin or check back shortly.
+                            </div>
+                          )}
+                        </div>
+
+                        {/* UTR Input + Instructions */}
+                        <div className="md:col-span-7 space-y-4">
+                          <div className="rounded-xl border border-[#272332] bg-[#14121c] p-3.5 text-xs text-[#c2becb] space-y-1.5">
+                            <p className="font-bold text-white">Selected Track Summary:</p>
+                            <p>
+                              Track:{' '}
+                              <strong className="text-[#b58cff]">
+                                {selectedProgram?.title || 'Internship Track'}
+                              </strong>
+                            </p>
+                            <p>
+                              Includes:{' '}
+                              <span className="text-[#aaa6b5]">
+                                LOR Certificate, LOC Certificate, Skill Training, Verifiable Certificates &amp; Incentives
+                              </span>
+                            </p>
+                          </div>
+
+                          <div>
+                            <label htmlFor={utrId} className="mb-2 block text-xs font-bold uppercase tracking-wider text-[#f7f5ff]">
+                              Transaction / UTR Number <span aria-hidden="true">*</span>
+                            </label>
+                            <input
+                              id={utrId}
+                              name="utrNumber"
+                              type="text"
+                              required={!isFreeViaCoupon}
+                              minLength={6}
+                              autoCorrect="off"
+                              autoCapitalize="characters"
+                              spellCheck={false}
+                              enterKeyHint="done"
+                              aria-describedby={utrHelpId}
+                              value={formData.utrNumber}
+                              onChange={(e) => setFormData({ ...formData, utrNumber: e.target.value.toUpperCase() })}
+                              placeholder="e.g. 433918274651"
+                              className="w-full rounded-xl border border-[#3a3545] bg-[#18161f] px-4 py-3 font-mono text-base sm:text-sm font-bold tracking-wider text-white placeholder-[#605d6a] transition-all focus:border-[#7727ff] focus:outline-none"
+                            />
+                            <p id={utrHelpId} className="mt-1.5 text-[11px] text-[#9e9aae]">
+                              Enter the 12-digit UPI Ref / UTR / Transaction ID for your ₹{finalPayable} INR payment. Status
+                              starts as <strong className="text-amber-300">Verifying</strong> until confirmed by admin.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 2 Submit Row */}
+                  <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMessage(null)
+                        setStep('details')
+                      }}
+                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#3f3b49] bg-[#1a1722] px-6 py-3 text-sm font-bold text-[#f7f5ff] hover:bg-[#252230]"
+                    >
+                      <ArrowLeft size={16} /> Back
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="group inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#6417ed] py-3.5 px-6 text-sm font-bold text-white shadow-[0_0_25px_#7727ff55] transition-all hover:bg-[#7727ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9a5cff] disabled:opacity-50"
+                    >
+                      {isSubmitting ? (
+                        <>
+                          <Loader2 size={18} className="animate-spin" /> Submitting Application...
+                        </>
+                      ) : isFreeViaCoupon ? (
+                        <>
+                          Complete Free Registration (₹0 INR){' '}
+                          <CheckCircle2 size={16} />
+                        </>
+                      ) : (
+                        <>
+                          Submit Application &amp; Pay ₹{finalPayable} INR{' '}
+                          <Send size={16} className="transition-transform group-hover:translate-x-1" />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
             </form>
           )}
         </div>

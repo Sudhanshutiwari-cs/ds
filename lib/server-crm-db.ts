@@ -77,6 +77,9 @@ export function buildCredentialsWhatsAppMessage(params: {
   portalPassword: string | null
   programTitle?: string | null
   utrNumber?: string | null
+  payableAmount?: number | null
+  couponCode?: string | null
+  paymentStatus?: string | null
   portalUrl: string
   offerUrl?: string | null
   batchName?: string | null
@@ -85,7 +88,14 @@ export function buildCredentialsWhatsAppMessage(params: {
   isDirectHire?: boolean
 }): string {
   const track = params.programTitle || 'DS Softwares Internship'
-  const utrPart = params.utrNumber ? ` (UTR: ${params.utrNumber} — Verifying)` : ''
+  let utrPart = params.utrNumber ? ` (UTR: ${params.utrNumber} — Verifying)` : ''
+  if (params.payableAmount === 0 && params.couponCode) {
+    utrPart = ` (Coupon ${params.couponCode} applied — ₹0 Verified)`
+  } else if (params.utrNumber && params.payableAmount !== null && params.payableAmount !== undefined) {
+    const statusLabel = params.paymentStatus === 'success' ? 'Verified' : 'Verifying'
+    const couponTag = params.couponCode ? ` via ${params.couponCode}` : ''
+    utrPart = ` (₹${params.payableAmount}${couponTag}, UTR: ${params.utrNumber} — ${statusLabel})`
+  }
 
   if (params.alreadyRegistered && !params.portalPassword) {
     return [
@@ -224,6 +234,9 @@ async function dispatchCredentialsNotification(params: {
   portalPassword: string | null
   programTitle?: string | null
   utrNumber?: string | null
+  payableAmount?: number | null
+  couponCode?: string | null
+  paymentStatus?: string | null
   portalUrl: string
   offerUrl?: string | null
   batchName?: string | null
@@ -240,6 +253,9 @@ async function dispatchCredentialsNotification(params: {
     portalPassword: params.portalPassword,
     programTitle: params.programTitle,
     utrNumber: params.utrNumber,
+    payableAmount: params.payableAmount,
+    couponCode: params.couponCode,
+    paymentStatus: params.paymentStatus,
     portalUrl: params.portalUrl,
     offerUrl: params.offerUrl,
     batchName: params.batchName,
@@ -279,7 +295,10 @@ export async function provisionInternOnApply(params: {
   optionalEmail?: string | null
   programId?: string | null
   programTitle?: string | null
-  utrNumber: string
+  utrNumber?: string | null
+  payableAmount?: number | null
+  couponCode?: string | null
+  paymentStatus?: string | null
   portalOrigin: string
 }) {
   const digits = normalizePhoneDigits(params.phone)
@@ -290,6 +309,7 @@ export async function provisionInternOnApply(params: {
   const loginId = formatLoginMobile(digits)
   const portalUrl = `${params.portalOrigin.replace(/\/$/, '')}/portal`
   const candidatePassword = generatePortalPassword()
+  const cleanUtr = (params.utrNumber || '').trim().toUpperCase()
   const supabase = createServerSupabaseAnonClient()
 
   const { data, error } = await supabase.rpc('crm_provision_intern_on_apply', {
@@ -300,7 +320,7 @@ export async function provisionInternOnApply(params: {
     p_phone_digits: digits,
     p_optional_email: params.optionalEmail || null,
     p_program_id: params.programId || null,
-    p_utr_number: params.utrNumber,
+    p_utr_number: cleanUtr || 'FREE-WAIVER',
     p_login_id: loginId,
     p_generated_password: candidatePassword,
   })
@@ -319,6 +339,11 @@ export async function provisionInternOnApply(params: {
   const alreadyRegistered = Boolean(payload.already_registered)
   const portalPassword = payload.portal_password ?? null
 
+  const refBadge =
+    params.payableAmount === 0 && params.couponCode
+      ? `Coupon ${params.couponCode} (Free)`
+      : `UTR ${cleanUtr || 'N/A'}`
+
   const dispatch = await dispatchCredentialsNotification({
     fullName: params.fullName,
     rawPhone: params.phone,
@@ -326,12 +351,15 @@ export async function provisionInternOnApply(params: {
     loginId,
     portalPassword,
     programTitle: params.programTitle,
-    utrNumber: params.utrNumber,
+    utrNumber: cleanUtr || null,
+    payableAmount: params.payableAmount,
+    couponCode: params.couponCode,
+    paymentStatus: params.paymentStatus,
     portalUrl,
     alreadyRegistered,
     eventType: alreadyRegistered ? 'application_received' : 'credentials_issued',
     applicationId: params.applicationId,
-    referenceLabel: `${params.programTitle || 'Internship'} • UTR ${params.utrNumber.trim().toUpperCase()}`,
+    referenceLabel: `${params.programTitle || 'Internship'} • ${refBadge}`,
   })
 
   return {
@@ -701,4 +729,212 @@ export async function loginInternWithMobileOrEmail(identifier: string, password:
     success: false as const,
     error: 'Invalid registered mobile number or password.',
   }
+}
+
+export interface ValidatedCouponResult {
+  couponId: string
+  code: string
+  description: string | null
+  discountType: 'flat' | 'percent'
+  discountValue: number
+  baseAmount: number
+  discountAmount: number
+  finalAmount: number
+}
+
+export interface AdminCouponRecord {
+  id: string
+  code: string
+  description: string | null
+  discount_type: 'flat' | 'percent'
+  discount_value: number
+  max_uses: number | null
+  used_count: number
+  is_active: boolean
+  expires_at: string | null
+  created_at: string
+  updated_at: string
+  recorded_uses: number
+  total_discount_given: number
+  verified_uses: number
+}
+
+export async function validateCouponCodeServer(code: string): Promise<ValidatedCouponResult> {
+  const cleanedCode = (code || '').trim()
+  if (!cleanedCode) {
+    throw new Error('Please enter a coupon code.')
+  }
+
+  const supabase = createServerSupabaseAnonClient()
+  const { data, error } = await supabase.rpc('crm_validate_coupon', {
+    p_server_proof: getServerRpcProof(),
+    p_code: cleanedCode,
+    p_base_fee: 100,
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Invalid coupon code.')
+  }
+
+  return data as ValidatedCouponResult
+}
+
+export async function submitApplicationWithCouponServer(params: {
+  programId: string
+  programTitle?: string | null
+  applicantName: string
+  phone: string
+  email?: string | null
+  coverLetter?: string | null
+  resumePath?: string | null
+  utrNumber?: string
+  qrCodeId?: string | null
+  couponCode?: string | null
+  portalOrigin: string
+}) {
+  const supabase = createServerSupabaseAnonClient()
+  const { data, error } = await supabase.rpc('crm_submit_application_with_coupon', {
+    p_server_proof: getServerRpcProof(),
+    p_program_id: params.programId,
+    p_program_title: params.programTitle || null,
+    p_applicant_name: params.applicantName,
+    p_phone: params.phone,
+    p_email: params.email || null,
+    p_cover_letter: params.coverLetter || null,
+    p_resume_path: params.resumePath || null,
+    p_utr_number: params.utrNumber || '',
+    p_qr_code_id: params.qrCodeId || null,
+    p_coupon_code: params.couponCode || null,
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Failed to submit internship application.')
+  }
+
+  const rpcResult = data as {
+    applicationId: string
+    programTitle: string
+    baseAmount: number
+    discountAmount: number
+    payableAmount: number
+    couponCode: string | null
+    paymentStatus: string
+    utrNumber: string
+  }
+
+  let credentials: Awaited<ReturnType<typeof provisionInternOnApply>> | null = null
+  let credentialWarning: string | null = null
+
+  try {
+    credentials = await provisionInternOnApply({
+      applicationId: rpcResult.applicationId,
+      fullName: params.applicantName,
+      phone: params.phone,
+      optionalEmail: params.email || null,
+      programId: params.programId,
+      programTitle: rpcResult.programTitle,
+      utrNumber: rpcResult.utrNumber,
+      payableAmount: rpcResult.payableAmount,
+      couponCode: rpcResult.couponCode,
+      paymentStatus: rpcResult.paymentStatus,
+      portalOrigin: params.portalOrigin,
+    })
+  } catch (credErr: any) {
+    console.warn('Instant portal credential provisioning warning:', credErr)
+    credentialWarning =
+      credErr?.message ||
+      'Application recorded, but portal credentials could not be auto-dispatched.'
+  }
+
+  return {
+    application: {
+      id: rpcResult.applicationId,
+      programTitle: rpcResult.programTitle,
+      baseAmount: rpcResult.baseAmount,
+      discountAmount: rpcResult.discountAmount,
+      payableAmount: rpcResult.payableAmount,
+      couponCode: rpcResult.couponCode,
+      paymentStatus: rpcResult.paymentStatus,
+      utrNumber: rpcResult.utrNumber,
+    },
+    credentials,
+    credentialWarning,
+  }
+}
+
+export async function listCouponsAdminServer(accessToken: string): Promise<AdminCouponRecord[]> {
+  const supabase = createServerSupabaseAnonClient(accessToken)
+  const { data, error } = await supabase.rpc('crm_admin_list_coupons', {
+    p_server_proof: getServerRpcProof(),
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Failed to list coupon codes.')
+  }
+
+  return Array.isArray(data) ? (data as AdminCouponRecord[]) : []
+}
+
+export async function createCouponAdminServer(
+  params: {
+    code: string
+    description?: string | null
+    discountType: 'flat' | 'percent'
+    discountValue: number
+    maxUses?: number | null
+    expiresAt?: string | null
+    isActive?: boolean
+  },
+  accessToken: string
+) {
+  const supabase = createServerSupabaseAnonClient(accessToken)
+  const { data, error } = await supabase.rpc('crm_admin_create_coupon', {
+    p_server_proof: getServerRpcProof(),
+    p_code: params.code,
+    p_description: params.description || null,
+    p_discount_type: params.discountType,
+    p_discount_value: params.discountValue,
+    p_max_uses: params.maxUses ?? null,
+    p_expires_at: params.expiresAt || null,
+    p_is_active: params.isActive !== false,
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Failed to create coupon code.')
+  }
+
+  return data as { id: string; code: string }
+}
+
+export async function toggleCouponAdminServer(
+  couponId: string,
+  isActive: boolean,
+  accessToken: string
+) {
+  const supabase = createServerSupabaseAnonClient(accessToken)
+  const { data, error } = await supabase.rpc('crm_admin_toggle_coupon', {
+    p_server_proof: getServerRpcProof(),
+    p_coupon_id: couponId,
+    p_is_active: isActive,
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Failed to update coupon status.')
+  }
+
+  return data as { id: string; code: string; is_active: boolean }
+}
+
+export async function deleteCouponAdminServer(couponId: string, accessToken: string) {
+  const supabase = createServerSupabaseAnonClient(accessToken)
+  const { data, error } = await supabase.rpc('crm_admin_delete_coupon', {
+    p_server_proof: getServerRpcProof(),
+    p_coupon_id: couponId,
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Failed to delete coupon.')
+  }
+
+  return data as { id: string; deleted: boolean }
 }

@@ -30,6 +30,7 @@ import {
 import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { BrandLogo } from '@/components/BrandLogo'
+import { ClientShowcaseSlider } from '@/components/ClientShowcaseSlider'
 import {
   INTERNSHIP_FEE_INR,
   MOCK_PROGRAMS,
@@ -499,6 +500,7 @@ export default function Page() {
             Home
           </a>
           <a className="transition-colors hover:text-[#f7f5ff]" href="/services">Services</a>
+          <a className="transition-colors hover:text-[#f7f5ff]" href="#clients">Clients</a>
           <a className="transition-colors hover:text-[#f7f5ff]" href="#work">Work</a>
           <a className="inline-flex items-center gap-1.5 text-emerald-300 transition-colors hover:text-emerald-200" href="#internships">
             Internships
@@ -520,6 +522,7 @@ export default function Page() {
         {menuOpen && (
           <nav aria-label="Mobile" className="absolute left-4 right-4 top-16 flex flex-col gap-1 rounded-xl border border-[#3f3b49] bg-[#111013] p-3 text-sm shadow-2xl sm:left-6 sm:right-6 sm:top-20 lg:hidden">
             <a className="rounded-lg px-3 py-2.5 hover:bg-[#1a1822]" href="/services" onClick={() => setMenuOpen(false)}>Services</a>
+            <a className="rounded-lg px-3 py-2.5 hover:bg-[#1a1822]" href="#clients" onClick={() => setMenuOpen(false)}>Clients</a>
             <a className="rounded-lg px-3 py-2.5 hover:bg-[#1a1822]" href="#work" onClick={() => setMenuOpen(false)}>Work</a>
             <a className="rounded-lg px-3 py-2.5 font-semibold text-emerald-300 hover:bg-[#1a1822]" href="#internships" onClick={() => setMenuOpen(false)}>Internships · ₹{INTERNSHIP_FEE_INR}</a>
             {testimonials.length > 0 && (
@@ -570,6 +573,9 @@ export default function Page() {
           ))}
         </div>
       </section>
+
+      {/* Featured Clients Logo Slider */}
+      <ClientShowcaseSlider />
 
       {/* Services Section */}
       <section id="services" className="relative px-4 py-20 sm:px-6 sm:py-24 lg:py-28">

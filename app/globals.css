@@ -265,3 +265,22 @@
     padding: 4.8rem 3.5rem 2.2rem 16rem !important;
   }
 }
+
+/* Horizontal client showcase slider */
+.client-slider-track {
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  touch-action: manipulation;
+  scrollbar-width: none;
+}
+
+.client-slider-track::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .client-slider-track {
+    scroll-behavior: smooth;
+  }
+}
+
